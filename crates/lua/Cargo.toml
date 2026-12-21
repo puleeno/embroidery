@@ -1,0 +1,16 @@
+[package]
+name = "embroidery-lua"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+embroidery-core = { path = "../core" }
+tokio = { workspace = true, features = ["full"] }
+tracing = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+mlua = { workspace = true, features = ["luajit"] }
+thiserror = { workspace = true }
+async-trait = { workspace = true }
+once_cell = { workspace = true }
+dashmap = { workspace = true }

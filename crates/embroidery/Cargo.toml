@@ -1,0 +1,18 @@
+[package]
+name = "embroidery"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "embroidery"
+path = "src/main.rs"
+
+[dependencies]
+embroidery-core = { path = "../core" }
+embroidery-cms = { path = "../cms" }
+embroidery-db = { path = "../db" }
+embroidery-lua = { path = "../lua" }
+embroidery-server = { path = "../server" }
+tokio = { workspace = true, features = ["full"] }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }

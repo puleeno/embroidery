@@ -1,0 +1,520 @@
+use embroidery_core::app::App;
+use embroidery_core::error::AppError;
+use embroidery_cms::services::*;
+use embroidery_db::connection::Database;
+use embroidery_lua::ThemeEngine;
+use actix_web::{web, App as ActixApp, HttpResponse, HttpServer, Responder};
+use serde::Serialize;
+use std::path::PathBuf;
+use std::sync::Arc;
+use tracing::info;
+
+#[derive(Clone)]
+pub struct AppState {
+    pub post_service: Arc<PostService>,
+    pub page_service: Arc<PageService>,
+    pub user_service: Arc<UserService>,
+    pub media_service: Arc<MediaService>,
+    pub category_service: Arc<CategoryService>,
+    pub tag_service: Arc<TagService>,
+    pub comment_service: Arc<CommentService>,
+    pub setting_service: Arc<SettingService>,
+    pub theme_engine: Arc<ThemeEngine>,
+    pub document_root: PathBuf,
+}
+
+#[derive(Serialize)]
+pub struct ApiResponse<T> {
+    pub success: bool,
+    pub data: Option<T>,
+    pub error: Option<String>,
+}
+
+impl<T> ApiResponse<T> {
+    pub fn ok(data: T) -> Self {
+        Self {
+            success: true,
+            data: Some(data),
+            error: None,
+        }
+    }
+
+    pub fn err<U>(msg: String) -> ApiResponse<U> {
+        ApiResponse {
+            success: false,
+            data: None,
+            error: Some(msg),
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct Router {
+    app: Arc<App>,
+    #[allow(dead_code)]
+    db: Database,
+    post_service: Arc<PostService>,
+    page_service: Arc<PageService>,
+    user_service: Arc<UserService>,
+    media_service: Arc<MediaService>,
+    category_service: Arc<CategoryService>,
+    tag_service: Arc<TagService>,
+    comment_service: Arc<CommentService>,
+    setting_service: Arc<SettingService>,
+    theme_engine: Arc<ThemeEngine>,
+    document_root: PathBuf,
+}
+
+impl Router {
+    pub fn new(app: Arc<App>, db: Database) -> Self {
+        let post_service = Arc::new(PostService::new(db.clone()));
+        let page_service = Arc::new(PageService::new(db.clone()));
+        let user_service = Arc::new(UserService::new(db.clone()));
+        let media_service = Arc::new(MediaService::new(db.clone()));
+        let category_service = Arc::new(CategoryService::new(db.clone()));
+        let tag_service = Arc::new(TagService::new(db.clone()));
+        let comment_service = Arc::new(CommentService::new(db.clone()));
+        let setting_service = Arc::new(SettingService::new(db.clone()));
+
+        let cfg = app.config();
+        let theme_engine = Arc::new(ThemeEngine::new(
+            cfg.themes_dir.clone(),
+            cfg.active_theme.clone(),
+            cfg.lua_modules_dir.clone(),
+        ));
+        let document_root = cfg.document_root.clone();
+
+        Self {
+            app,
+            db,
+            post_service,
+            page_service,
+            user_service,
+            media_service,
+            category_service,
+            tag_service,
+            comment_service,
+            setting_service,
+            theme_engine,
+            document_root,
+        }
+    }
+
+    pub fn state(&self) -> AppState {
+        AppState {
+            post_service: self.post_service.clone(),
+            page_service: self.page_service.clone(),
+            user_service: self.user_service.clone(),
+            media_service: self.media_service.clone(),
+            category_service: self.category_service.clone(),
+            tag_service: self.tag_service.clone(),
+            comment_service: self.comment_service.clone(),
+            setting_service: self.setting_service.clone(),
+            theme_engine: self.theme_engine.clone(),
+            document_root: self.document_root.clone(),
+        }
+    }
+
+    pub async fn run(self) -> Result<(), AppError> {
+        let host = self.app.config().host.clone();
+        let port = self.app.config().port;
+        info!("Starting HTTP server on {}:{}", host, port);
+
+        HttpServer::new(move || {
+            let state = self.state();
+            ActixApp::new()
+                .wrap(crate::middleware::logger_middleware())
+                .app_data(web::Data::new(state))
+                .route("/", web::get().to(render_home))
+                .route("/health", web::get().to(health))
+                .route("/api/v1/posts", web::get().to(list_posts))
+                .route("/api/v1/posts", web::post().to(create_post))
+                .route("/api/v1/posts/{id}", web::get().to(get_post))
+                .route("/api/v1/posts/{id}", web::put().to(update_post))
+                .route("/api/v1/posts/{id}", web::delete().to(delete_post))
+                .route("/api/v1/pages", web::get().to(list_pages))
+                .route("/api/v1/pages", web::post().to(create_page))
+                .route("/api/v1/pages/{id}", web::get().to(get_page))
+                .route("/api/v1/pages/{id}", web::put().to(update_page))
+                .route("/api/v1/pages/{id}", web::delete().to(delete_page))
+                .route("/api/v1/pages/slug/{slug}", web::get().to(get_page_by_slug))
+                .route("/api/v1/users", web::get().to(list_users))
+                .route("/api/v1/users", web::post().to(create_user))
+                .route("/api/v1/users/{id}", web::get().to(get_user))
+                .route("/api/v1/users/{id}", web::put().to(update_user))
+                .route("/api/v1/users/{id}", web::delete().to(delete_user))
+                .route("/api/v1/media", web::get().to(list_media))
+                .route("/api/v1/media", web::post().to(create_media))
+                .route("/api/v1/media/{id}", web::get().to(get_media))
+                .route("/api/v1/media/{id}", web::delete().to(delete_media))
+                .route("/api/v1/categories", web::get().to(list_categories))
+                .route("/api/v1/categories", web::post().to(create_category))
+                .route("/api/v1/categories/{id}", web::get().to(get_category))
+                .route("/api/v1/tags", web::get().to(list_tags))
+                .route("/api/v1/tags", web::post().to(create_tag))
+                .route("/api/v1/tags/{id}", web::get().to(get_tag))
+                .route("/api/v1/comments", web::get().to(list_comments))
+                .route("/api/v1/comments", web::post().to(create_comment))
+                .route("/api/v1/comments/{id}", web::get().to(get_comment))
+                .route("/api/v1/settings/{key}", web::get().to(get_setting))
+                .route("/api/v1/settings/{key}", web::post().to(set_setting))
+        })
+        .bind((host, port))?
+        .run()
+        .await
+        .map_err(|e| AppError::internal(format!("Server error: {}", e)))
+    }
+}
+
+async fn render_home(state: web::Data<AppState>) -> impl Responder {
+    let ctx = serde_json::json!({
+        "document_root": state.document_root.to_string_lossy(),
+    });
+    match state.theme_engine.render("index", &ctx) {
+        Ok(html) => HttpResponse::Ok()
+            .content_type("text/html; charset=utf-8")
+            .body(html),
+        Err(e) => HttpResponse::InternalServerError().body(format!("SSR Error: {}", e)),
+    }
+}
+
+async fn health() -> impl Responder {
+    web::Json(ApiResponse::ok(serde_json::json!({"status": "ok"})))
+}
+
+async fn list_posts(
+    svc: web::Data<AppState>,
+    web::Query(params): web::Query<std::collections::HashMap<String, u64>>,
+) -> impl Responder {
+    let page = params.get("page").copied().unwrap_or(1);
+    let per_page = params.get("per_page").copied().unwrap_or(10);
+    match svc.post_service.list_posts(page, per_page).await {
+        Ok(posts) => web::Json(ApiResponse::ok(posts)),
+        Err(e) => web::Json(ApiResponse::<Vec<embroidery_cms::models::Post>>::err(e.to_string())),
+    }
+}
+
+async fn create_post(
+    svc: web::Data<AppState>,
+    payload: web::Json<embroidery_cms::models::Post>,
+) -> impl Responder {
+    match svc.post_service.create_post(payload.into_inner()).await {
+        Ok(post) => web::Json(ApiResponse::ok(post)),
+        Err(e) => web::Json(ApiResponse::<embroidery_cms::models::Post>::err(e.to_string())),
+    }
+}
+
+async fn get_post(
+    svc: web::Data<AppState>,
+    id: web::Path<String>,
+) -> impl Responder {
+    match svc.post_service.get_post(&id).await {
+        Ok(Some(post)) => web::Json(ApiResponse::ok(post)),
+        Ok(None) => web::Json(ApiResponse::<embroidery_cms::models::Post>::err("Not found".into())),
+        Err(e) => web::Json(ApiResponse::<embroidery_cms::models::Post>::err(e.to_string())),
+    }
+}
+
+async fn update_post(
+    svc: web::Data<AppState>,
+    id: web::Path<String>,
+    payload: web::Json<embroidery_cms::models::Post>,
+) -> impl Responder {
+    match svc.post_service.update_post(&id, payload.into_inner()).await {
+        Ok(post) => web::Json(ApiResponse::ok(post)),
+        Err(e) => web::Json(ApiResponse::<embroidery_cms::models::Post>::err(e.to_string())),
+    }
+}
+
+async fn delete_post(
+    svc: web::Data<AppState>,
+    id: web::Path<String>,
+) -> impl Responder {
+    match svc.post_service.delete_post(&id).await {
+        Ok(()) => web::Json(ApiResponse::ok(())),
+        Err(e) => web::Json(ApiResponse::<()>::err(e.to_string())),
+    }
+}
+
+async fn list_pages(
+    svc: web::Data<AppState>,
+    web::Query(params): web::Query<std::collections::HashMap<String, u64>>,
+) -> impl Responder {
+    let page = params.get("page").copied().unwrap_or(1);
+    let per_page = params.get("per_page").copied().unwrap_or(10);
+    match svc.page_service.list_pages(page, per_page).await {
+        Ok(pages) => web::Json(ApiResponse::ok(pages)),
+        Err(e) => web::Json(ApiResponse::<Vec<embroidery_cms::models::Page>>::err(e.to_string())),
+    }
+}
+
+async fn create_page(
+    svc: web::Data<AppState>,
+    payload: web::Json<embroidery_cms::models::Page>,
+) -> impl Responder {
+    match svc.page_service.create_page(payload.into_inner()).await {
+        Ok(page) => web::Json(ApiResponse::ok(page)),
+        Err(e) => web::Json(ApiResponse::<embroidery_cms::models::Page>::err(e.to_string())),
+    }
+}
+
+async fn get_page(
+    svc: web::Data<AppState>,
+    id: web::Path<String>,
+) -> impl Responder {
+    match svc.page_service.get_page(&id).await {
+        Ok(Some(page)) => web::Json(ApiResponse::ok(page)),
+        Ok(None) => web::Json(ApiResponse::<embroidery_cms::models::Page>::err("Not found".into())),
+        Err(e) => web::Json(ApiResponse::<embroidery_cms::models::Page>::err(e.to_string())),
+    }
+}
+
+async fn update_page(
+    svc: web::Data<AppState>,
+    id: web::Path<String>,
+    payload: web::Json<embroidery_cms::models::Page>,
+) -> impl Responder {
+    match svc.page_service.update_page(&id, payload.into_inner()).await {
+        Ok(page) => web::Json(ApiResponse::ok(page)),
+        Err(e) => web::Json(ApiResponse::<embroidery_cms::models::Page>::err(e.to_string())),
+    }
+}
+
+async fn delete_page(
+    svc: web::Data<AppState>,
+    id: web::Path<String>,
+) -> impl Responder {
+    match svc.page_service.delete_page(&id).await {
+        Ok(()) => web::Json(ApiResponse::ok(())),
+        Err(e) => web::Json(ApiResponse::<()>::err(e.to_string())),
+    }
+}
+
+async fn get_page_by_slug(
+    svc: web::Data<AppState>,
+    slug: web::Path<String>,
+) -> impl Responder {
+    match svc.page_service.get_page_by_slug(&slug).await {
+        Ok(Some(page)) => web::Json(ApiResponse::ok(page)),
+        Ok(None) => web::Json(ApiResponse::<embroidery_cms::models::Page>::err("Not found".into())),
+        Err(e) => web::Json(ApiResponse::<embroidery_cms::models::Page>::err(e.to_string())),
+    }
+}
+
+async fn list_users(
+    svc: web::Data<AppState>,
+    web::Query(params): web::Query<std::collections::HashMap<String, u64>>,
+) -> impl Responder {
+    let page = params.get("page").copied().unwrap_or(1);
+    let per_page = params.get("per_page").copied().unwrap_or(10);
+    match svc.user_service.list_users(page, per_page).await {
+        Ok(users) => web::Json(ApiResponse::ok(users)),
+        Err(e) => web::Json(ApiResponse::<Vec<embroidery_cms::models::User>>::err(e.to_string())),
+    }
+}
+
+async fn create_user(
+    svc: web::Data<AppState>,
+    payload: web::Json<embroidery_cms::models::User>,
+) -> impl Responder {
+    match svc.user_service.create_user(payload.into_inner()).await {
+        Ok(user) => web::Json(ApiResponse::ok(user)),
+        Err(e) => web::Json(ApiResponse::<embroidery_cms::models::User>::err(e.to_string())),
+    }
+}
+
+async fn get_user(
+    svc: web::Data<AppState>,
+    id: web::Path<String>,
+) -> impl Responder {
+    match svc.user_service.get_user(&id).await {
+        Ok(Some(user)) => web::Json(ApiResponse::ok(user)),
+        Ok(None) => web::Json(ApiResponse::<embroidery_cms::models::User>::err("Not found".into())),
+        Err(e) => web::Json(ApiResponse::<embroidery_cms::models::User>::err(e.to_string())),
+    }
+}
+
+async fn update_user(
+    svc: web::Data<AppState>,
+    id: web::Path<String>,
+    payload: web::Json<embroidery_cms::models::User>,
+) -> impl Responder {
+    match svc.user_service.update_user(&id, payload.into_inner()).await {
+        Ok(user) => web::Json(ApiResponse::ok(user)),
+        Err(e) => web::Json(ApiResponse::<embroidery_cms::models::User>::err(e.to_string())),
+    }
+}
+
+async fn delete_user(
+    svc: web::Data<AppState>,
+    id: web::Path<String>,
+) -> impl Responder {
+    match svc.user_service.delete_user(&id).await {
+        Ok(()) => web::Json(ApiResponse::ok(())),
+        Err(e) => web::Json(ApiResponse::<()>::err(e.to_string())),
+    }
+}
+
+async fn list_media(
+    svc: web::Data<AppState>,
+    web::Query(params): web::Query<std::collections::HashMap<String, u64>>,
+) -> impl Responder {
+    let page = params.get("page").copied().unwrap_or(1);
+    let per_page = params.get("per_page").copied().unwrap_or(10);
+    match svc.media_service.list_media(page, per_page).await {
+        Ok(media) => web::Json(ApiResponse::ok(media)),
+        Err(e) => web::Json(ApiResponse::<Vec<embroidery_cms::models::Media>>::err(e.to_string())),
+    }
+}
+
+async fn create_media(
+    svc: web::Data<AppState>,
+    payload: web::Json<embroidery_cms::models::Media>,
+) -> impl Responder {
+    match svc.media_service.create_media(payload.into_inner()).await {
+        Ok(m) => web::Json(ApiResponse::ok(m)),
+        Err(e) => web::Json(ApiResponse::<embroidery_cms::models::Media>::err(e.to_string())),
+    }
+}
+
+async fn get_media(
+    svc: web::Data<AppState>,
+    id: web::Path<String>,
+) -> impl Responder {
+    match svc.media_service.get_media(&id).await {
+        Ok(Some(m)) => web::Json(ApiResponse::ok(m)),
+        Ok(None) => web::Json(ApiResponse::<embroidery_cms::models::Media>::err("Not found".into())),
+        Err(e) => web::Json(ApiResponse::<embroidery_cms::models::Media>::err(e.to_string())),
+    }
+}
+
+async fn delete_media(
+    svc: web::Data<AppState>,
+    id: web::Path<String>,
+) -> impl Responder {
+    match svc.media_service.delete_media(&id).await {
+        Ok(()) => web::Json(ApiResponse::ok(())),
+        Err(e) => web::Json(ApiResponse::<()>::err(e.to_string())),
+    }
+}
+
+async fn list_categories(
+    svc: web::Data<AppState>,
+    web::Query(params): web::Query<std::collections::HashMap<String, u64>>,
+) -> impl Responder {
+    let page = params.get("page").copied().unwrap_or(1);
+    let per_page = params.get("per_page").copied().unwrap_or(10);
+    match svc.category_service.list_categories(page, per_page).await {
+        Ok(cats) => web::Json(ApiResponse::ok(cats)),
+        Err(e) => web::Json(ApiResponse::<Vec<embroidery_cms::models::Category>>::err(e.to_string())),
+    }
+}
+
+async fn create_category(
+    svc: web::Data<AppState>,
+    payload: web::Json<embroidery_cms::models::Category>,
+) -> impl Responder {
+    match svc.category_service.create_category(payload.into_inner()).await {
+        Ok(cat) => web::Json(ApiResponse::ok(cat)),
+        Err(e) => web::Json(ApiResponse::<embroidery_cms::models::Category>::err(e.to_string())),
+    }
+}
+
+async fn get_category(
+    svc: web::Data<AppState>,
+    id: web::Path<String>,
+) -> impl Responder {
+    match svc.category_service.get_category(&id).await {
+        Ok(Some(cat)) => web::Json(ApiResponse::ok(cat)),
+        Ok(None) => web::Json(ApiResponse::<embroidery_cms::models::Category>::err("Not found".into())),
+        Err(e) => web::Json(ApiResponse::<embroidery_cms::models::Category>::err(e.to_string())),
+    }
+}
+
+async fn list_tags(
+    svc: web::Data<AppState>,
+    web::Query(params): web::Query<std::collections::HashMap<String, u64>>,
+) -> impl Responder {
+    let page = params.get("page").copied().unwrap_or(1);
+    let per_page = params.get("per_page").copied().unwrap_or(10);
+    match svc.tag_service.list_tags(page, per_page).await {
+        Ok(tags) => web::Json(ApiResponse::ok(tags)),
+        Err(e) => web::Json(ApiResponse::<Vec<embroidery_cms::models::Tag>>::err(e.to_string())),
+    }
+}
+
+async fn create_tag(
+    svc: web::Data<AppState>,
+    payload: web::Json<embroidery_cms::models::Tag>,
+) -> impl Responder {
+    match svc.tag_service.create_tag(payload.into_inner()).await {
+        Ok(tag) => web::Json(ApiResponse::ok(tag)),
+        Err(e) => web::Json(ApiResponse::<embroidery_cms::models::Tag>::err(e.to_string())),
+    }
+}
+
+async fn get_tag(
+    svc: web::Data<AppState>,
+    id: web::Path<String>,
+) -> impl Responder {
+    match svc.tag_service.get_tag(&id).await {
+        Ok(Some(tag)) => web::Json(ApiResponse::ok(tag)),
+        Ok(None) => web::Json(ApiResponse::<embroidery_cms::models::Tag>::err("Not found".into())),
+        Err(e) => web::Json(ApiResponse::<embroidery_cms::models::Tag>::err(e.to_string())),
+    }
+}
+
+async fn list_comments(
+    svc: web::Data<AppState>,
+    web::Query(params): web::Query<std::collections::HashMap<String, u64>>,
+) -> impl Responder {
+    let page = params.get("page").copied().unwrap_or(1);
+    let per_page = params.get("per_page").copied().unwrap_or(10);
+    match svc.comment_service.list_comments(page, per_page).await {
+        Ok(comments) => web::Json(ApiResponse::ok(comments)),
+        Err(e) => web::Json(ApiResponse::<Vec<embroidery_cms::models::Comment>>::err(e.to_string())),
+    }
+}
+
+async fn create_comment(
+    svc: web::Data<AppState>,
+    payload: web::Json<embroidery_cms::models::Comment>,
+) -> impl Responder {
+    match svc.comment_service.create_comment(payload.into_inner()).await {
+        Ok(comment) => web::Json(ApiResponse::ok(comment)),
+        Err(e) => web::Json(ApiResponse::<embroidery_cms::models::Comment>::err(e.to_string())),
+    }
+}
+
+async fn get_comment(
+    svc: web::Data<AppState>,
+    id: web::Path<String>,
+) -> impl Responder {
+    match svc.comment_service.get_comment(&id).await {
+        Ok(Some(comment)) => web::Json(ApiResponse::ok(comment)),
+        Ok(None) => web::Json(ApiResponse::<embroidery_cms::models::Comment>::err("Not found".into())),
+        Err(e) => web::Json(ApiResponse::<embroidery_cms::models::Comment>::err(e.to_string())),
+    }
+}
+
+async fn get_setting(
+    svc: web::Data<AppState>,
+    key: web::Path<String>,
+) -> impl Responder {
+    match svc.setting_service.get(&key).await {
+        Ok(Some(val)) => web::Json(ApiResponse::ok(val)),
+        Ok(None) => web::Json(ApiResponse::<serde_json::Value>::err("Not found".into())),
+        Err(e) => web::Json(ApiResponse::<serde_json::Value>::err(e.to_string())),
+    }
+}
+
+async fn set_setting(
+    svc: web::Data<AppState>,
+    key: web::Path<String>,
+    payload: web::Json<serde_json::Value>,
+) -> impl Responder {
+    match svc.setting_service.set(&key, payload.into_inner()).await {
+        Ok(()) => web::Json(ApiResponse::ok(())),
+        Err(e) => web::Json(ApiResponse::<()>::err(e.to_string())),
+    }
+}

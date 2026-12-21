@@ -1,0 +1,16 @@
+[package]
+name = "embroidery-server"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+embroidery-core = { path = "../core" }
+embroidery-cms = { path = "../cms" }
+embroidery-db = { path = "../db" }
+embroidery-lua = { path = "../lua" }
+tokio = { workspace = true, features = ["full"] }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+actix-web = { workspace = true }
