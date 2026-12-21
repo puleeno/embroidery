@@ -126,6 +126,7 @@ impl Router {
                 .wrap(crate::middleware::logger_middleware())
                 .app_data(web::Data::new(state))
                 .route("/", web::get().to(render_home))
+                .route("/editor", web::get().to(render_editor))
                 .route("/health", web::get().to(health))
                 .route("/api/config", web::get().to(api_config))
                 .route("/api/templates", web::get().to(api_templates))
@@ -174,22 +175,24 @@ impl Router {
 
 async fn render_home(state: web::Data<AppState>) -> impl Responder {
     let ctx = serde_json::json!({
+        "title": "Embroidery Storefront",
         "document_root": state.document_root.to_string_lossy(),
     });
     match state.theme_engine.render("index", &ctx) {
         Ok(html) => HttpResponse::Ok()
             .content_type("text/html; charset=utf-8")
             .body(html),
-        Err(AppError::NotFound(_)) => {
-            let index_path = state.document_root.join("index.html");
-            match std::fs::read_to_string(&index_path) {
-                Ok(html) => HttpResponse::Ok()
-                    .content_type("text/html; charset=utf-8")
-                    .body(html),
-                Err(_) => HttpResponse::NotFound().body("No active theme or index.html found"),
-            }
-        }
         Err(e) => HttpResponse::InternalServerError().body(format!("SSR Error: {}", e)),
+    }
+}
+
+async fn render_editor(state: web::Data<AppState>) -> impl Responder {
+    let editor_path = state.document_root.join("index.html");
+    match std::fs::read_to_string(&editor_path) {
+        Ok(html) => HttpResponse::Ok()
+            .content_type("text/html; charset=utf-8")
+            .body(html),
+        Err(_) => HttpResponse::NotFound().body("Editor index.html not found in document_root"),
     }
 }
 
