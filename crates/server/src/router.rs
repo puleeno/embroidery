@@ -127,6 +127,10 @@ impl Router {
                 .app_data(web::Data::new(state))
                 .route("/", web::get().to(render_home))
                 .route("/health", web::get().to(health))
+                .route("/api/config", web::get().to(api_config))
+                .route("/api/templates", web::get().to(api_templates))
+                .route("/api/pages", web::get().to(list_pages))
+                .route("/api/pages/{slug}", web::get().to(get_page_by_slug))
                 .route("/api/v1/posts", web::get().to(list_posts))
                 .route("/api/v1/posts", web::post().to(create_post))
                 .route("/api/v1/posts/{id}", web::get().to(get_post))
@@ -158,6 +162,8 @@ impl Router {
                 .route("/api/v1/comments/{id}", web::get().to(get_comment))
                 .route("/api/v1/settings/{key}", web::get().to(get_setting))
                 .route("/api/v1/settings/{key}", web::post().to(set_setting))
+                .service(actix_files::Files::new("/assets", "assets"))
+                .service(actix_files::Files::new("/", self.document_root.clone()).index_file("index.html"))
         })
         .bind((host, port))?
         .run()
@@ -174,8 +180,28 @@ async fn render_home(state: web::Data<AppState>) -> impl Responder {
         Ok(html) => HttpResponse::Ok()
             .content_type("text/html; charset=utf-8")
             .body(html),
+        Err(AppError::NotFound(_)) => {
+            let index_path = state.document_root.join("index.html");
+            match std::fs::read_to_string(&index_path) {
+                Ok(html) => HttpResponse::Ok()
+                    .content_type("text/html; charset=utf-8")
+                    .body(html),
+                Err(_) => HttpResponse::NotFound().body("No active theme or index.html found"),
+            }
+        }
         Err(e) => HttpResponse::InternalServerError().body(format!("SSR Error: {}", e)),
     }
+}
+
+async fn api_config() -> impl Responder {
+    web::Json(ApiResponse::ok(serde_json::json!({
+        "app": "embroidery",
+        "version": "0.1.0"
+    })))
+}
+
+async fn api_templates() -> impl Responder {
+    web::Json(ApiResponse::ok(serde_json::json!([])))
 }
 
 async fn health() -> impl Responder {
