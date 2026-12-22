@@ -180,9 +180,17 @@ impl Router {
 }
 
 async fn render_home(state: web::Data<AppState>) -> impl Responder {
+    let raw_elements = match state.page_service.get_page_by_slug("home").await {
+        Ok(Some(page)) => serde_json::from_str::<serde_json::Value>(&page.content)
+            .unwrap_or_else(|_| serde_json::json!([])),
+        _ => serde_json::json!([]),
+    };
+    let resolved_elements = embroidery_core::resolve_elements(&raw_elements);
+
     let ctx = serde_json::json!({
         "title": "Embroidery Storefront",
         "document_root": state.document_root.to_string_lossy(),
+        "elements": resolved_elements,
     });
     match state.theme_engine.render("index", &ctx) {
         Ok(html) => HttpResponse::Ok()
