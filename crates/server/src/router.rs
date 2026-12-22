@@ -118,6 +118,7 @@ impl Router {
     pub async fn run(self) -> Result<(), AppError> {
         let host = self.app.config().host.clone();
         let port = self.app.config().port;
+        let paseto_auth = Arc::new(crate::auth::PasetoAuth::new_from_env());
         info!("Starting HTTP server on {}:{}", host, port);
 
         HttpServer::new(move || {
@@ -125,8 +126,13 @@ impl Router {
             ActixApp::new()
                 .wrap(crate::middleware::logger_middleware())
                 .app_data(web::Data::new(state))
+                .app_data(web::Data::new(paseto_auth.clone()))
                 .route("/", web::get().to(render_home))
                 .route("/editor", web::get().to(render_editor))
+                .route("/dashboard", web::get().to(crate::dashboard::render_dashboard))
+                .route("/dashboard/{tail:.*}", web::get().to(crate::dashboard::render_dashboard))
+                .route("/api/auth/login", web::post().to(crate::auth::login))
+                .route("/api/auth/me", web::get().to(crate::auth::me))
                 .route("/health", web::get().to(health))
                 .route("/api/config", web::get().to(api_config))
                 .route("/api/templates", web::get().to(api_templates))

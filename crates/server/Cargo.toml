@@ -15,3 +15,5 @@ serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 actix-web = { workspace = true }
 actix-files = "0.6"
+pasetors = { version = "0.6", features = ["v4", "std"] }
+chrono = { workspace = true }
