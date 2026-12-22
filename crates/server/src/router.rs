@@ -138,6 +138,7 @@ impl Router {
                 .route("/api/templates", web::get().to(api_templates))
                 .route("/api/pages", web::get().to(list_pages))
                 .route("/api/pages/{slug}", web::get().to(get_page_by_slug))
+                .route("/api/pages/{slug}/revisions", web::get().to(get_page_revisions))
                 .route("/api/v1/posts", web::get().to(list_posts))
                 .route("/api/v1/posts", web::post().to(create_post))
                 .route("/api/v1/posts/{id}", web::get().to(get_post))
@@ -218,6 +219,10 @@ async fn api_config() -> impl Responder {
 }
 
 async fn api_templates() -> impl Responder {
+    web::Json(ApiResponse::ok(serde_json::json!([])))
+}
+
+async fn get_page_revisions() -> impl Responder {
     web::Json(ApiResponse::ok(serde_json::json!([])))
 }
 
