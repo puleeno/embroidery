@@ -633,7 +633,7 @@ function M.render(template, ctx)
   <link rel="stylesheet" href="/site-chrome.css" />
   <link rel="stylesheet" href="/banner-slider.css" />
   <style>
-    html, body { margin: 0; padding: 0; background: %s; %s }
+    html, body { margin: 0; padding: 0; height: auto; min-height: 100%%; overflow: auto; background: %s; %s }
     .emb-section-container.boxed { max-width: 1140px; margin: 0 auto; }
     .emb-shape-divider { position: absolute; left: 0; width: 100%%; overflow: hidden; line-height: 0; }
     .emb-shape-divider.top { top: 0; }

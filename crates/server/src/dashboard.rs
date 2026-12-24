@@ -44,6 +44,7 @@ const DASHBOARD_HTML: &str = r##"<!DOCTYPE html>
       flex-direction: column;
       padding: 18px 14px;
       gap: 16px;
+      min-height: 0;
     }
     .vibe-brand {
       display: flex;
@@ -73,7 +74,7 @@ const DASHBOARD_HTML: &str = r##"<!DOCTYPE html>
       border-color: rgba(124, 92, 255, 0.35);
       color: var(--text);
     }
-    .vibe-main { display: flex; flex-direction: column; overflow: hidden; }
+    .vibe-main { display: flex; flex-direction: column; overflow: hidden; min-height: 0; }
     .vibe-topbar {
       height: 58px;
       border-bottom: 1px solid var(--border);
