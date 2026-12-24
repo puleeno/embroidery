@@ -24,6 +24,10 @@ impl ThemeEngine {
         }
     }
 
+    pub fn active_theme(&self) -> &str {
+        &self.active_theme
+    }
+
     pub fn active_theme_dir(&self) -> PathBuf {
         self.themes_dir.join(&self.active_theme)
     }
