@@ -14,9 +14,15 @@ static MODULE_REGISTRY: Lazy<ModuleRegistry> = Lazy::new(ModuleRegistry::new);
 pub struct ModuleManifest {
     pub name: String,
     pub version: String,
+    #[serde(default)]
     pub description: Option<String>,
+    #[serde(default)]
     pub author: Option<String>,
     pub entrypoint: String,
+    #[serde(default)]
+    pub capabilities: Vec<String>,
+    #[serde(default)]
+    pub dependencies: Vec<String>,
 }
 
 #[derive(Clone)]
@@ -34,6 +40,29 @@ impl ModuleRegistry {
     pub fn new() -> Self {
         Self {
             modules: dashmap::DashMap::new(),
+        }
+    }
+
+    fn manifest_for_file(path: &PathBuf, name: String) -> ModuleManifest {
+        let sidecar = path.with_extension("module.json");
+        if sidecar.exists() {
+            if let Ok(content) = std::fs::read_to_string(&sidecar) {
+                if let Ok(mut manifest) = serde_json::from_str::<ModuleManifest>(&content) {
+                    if manifest.name.trim().is_empty() { manifest.name = name; }
+                    if manifest.version.trim().is_empty() { manifest.version = "0.1.0".into(); }
+                    if manifest.entrypoint.trim().is_empty() { manifest.entrypoint = path.to_string_lossy().to_string(); }
+                    return manifest;
+                }
+            }
+        }
+        ModuleManifest {
+            name,
+            version: "0.1.0".into(),
+            description: None,
+            author: None,
+            entrypoint: path.to_string_lossy().to_string(),
+            capabilities: Vec::new(),
+            dependencies: Vec::new(),
         }
     }
 
@@ -61,13 +90,7 @@ impl ModuleRegistry {
             if path.extension().map(|e| e == "lua").unwrap_or(false) {
                 let code = std::fs::read_to_string(&path).map_err(AppError::from)?;
                 let name = path.file_stem().unwrap().to_string_lossy().to_string();
-                let manifest = ModuleManifest {
-                    name: name.clone(),
-                    version: "0.1.0".into(),
-                    description: None,
-                    author: None,
-                    entrypoint: path.to_string_lossy().to_string(),
-                };
+                let manifest = Self::manifest_for_file(&path, name.clone());
                 let module = LuaModule {
                     manifest,
                     code,

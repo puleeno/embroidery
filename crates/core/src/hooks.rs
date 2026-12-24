@@ -27,6 +27,26 @@ pub struct FilterRegistry {
     filters: DashMap<String, Vec<FilterEntry>>,
 }
 
+impl Clone for HookRegistry {
+    fn clone(&self) -> Self {
+        let hooks = DashMap::new();
+        for entry in self.hooks.iter() {
+            hooks.insert(entry.key().clone(), entry.value().clone());
+        }
+        Self { hooks }
+    }
+}
+
+impl Clone for FilterRegistry {
+    fn clone(&self) -> Self {
+        let filters = DashMap::new();
+        for entry in self.filters.iter() {
+            filters.insert(entry.key().clone(), entry.value().clone());
+        }
+        Self { filters }
+    }
+}
+
 impl Default for HookRegistry {
     fn default() -> Self {
         Self::new()

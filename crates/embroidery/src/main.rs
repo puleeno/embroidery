@@ -1,6 +1,6 @@
-use embroidery_core::{App, AppConfig, AppError, HookRegistry, FilterRegistry};
+use embroidery_core::{App, AppConfig, AppError, ExtensionRegistry, HookRegistry, FilterRegistry};
 use embroidery_db::{connection::Database, migration::{Migration, MigrationRunner}};
-use embroidery_lua::{LuaHooks, ModuleRegistry};
+use embroidery_lua::{LuaDispatcher, LuaHooks};
 use embroidery_server::Router;
 use std::sync::Arc;
 
@@ -155,22 +155,32 @@ async fn main() -> Result<(), AppError> {
     let runner = MigrationRunner::new(db.pool().clone());
     runner.run(&migrations, 1).await?;
 
-    app.register(Database::connect(&config.database_url).await?);
-    app.register(HookRegistry::new());
-    app.register(FilterRegistry::new());
-
+    app.register(db.clone());
     let hooks = Arc::new(HookRegistry::new());
     let filters = Arc::new(FilterRegistry::new());
+    app.register((*hooks).clone());
+    app.register((*filters).clone());
 
+    let extensions = Arc::new(ExtensionRegistry::new());
+    app.register(extensions.clone());
+
+    // Legacy hook runtime (kept for existing Lua hook API surface).
     let lua_hooks = LuaHooks::new(hooks.clone(), filters.clone())?.with_app(app.clone());
     lua_hooks.expose_runtime()?;
 
-    if let Some(modules_dir) = &config.lua_modules_dir {
-        let registry = ModuleRegistry::new();
-        registry.load_from_dir(modules_dir)?;
-    }
+    // Lua dispatcher runs on a dedicated thread (mlua Lua state is not Send/Sync).
+    // It loads modules, registers extensions, and executes provider handlers.
+    let lua_dispatcher = LuaDispatcher::start(
+        config.lua_modules_dir.clone(),
+        hooks.clone(),
+        filters.clone(),
+        extensions.clone(),
+    )?;
+    app.register(lua_dispatcher.clone());
 
-    let router = Router::new(app.clone(), db);
+    tracing::info!("Extension registry summary (pre-runtime async load may race): {:?}", extensions.summary());
+
+    let router = Router::new(app.clone(), db).with_lua_dispatcher(lua_dispatcher);
     router.run().await?;
 
     Ok(())

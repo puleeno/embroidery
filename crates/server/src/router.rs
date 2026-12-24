@@ -2,9 +2,10 @@ use embroidery_core::app::App;
 use embroidery_core::error::AppError;
 use embroidery_cms::services::*;
 use embroidery_db::connection::Database;
-use embroidery_lua::ThemeEngine;
+use embroidery_lua::{LuaDispatcher, ThemeEngine};
+use crate::context_store::FileContextStore;
 use actix_web::{web, App as ActixApp, HttpResponse, HttpServer, Responder};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::Arc;
 use tracing::info;
@@ -21,6 +22,9 @@ pub struct AppState {
     pub setting_service: Arc<SettingService>,
     pub theme_engine: Arc<ThemeEngine>,
     pub document_root: PathBuf,
+    pub lua_dispatcher: Option<LuaDispatcher>,
+    pub context_store: Arc<FileContextStore>,
+    pub active_theme: String,
 }
 
 #[derive(Serialize)]
@@ -63,6 +67,9 @@ pub struct Router {
     setting_service: Arc<SettingService>,
     theme_engine: Arc<ThemeEngine>,
     document_root: PathBuf,
+    lua_dispatcher: Option<LuaDispatcher>,
+    context_store: Arc<FileContextStore>,
+    active_theme: String,
 }
 
 impl Router {
@@ -83,6 +90,12 @@ impl Router {
             cfg.lua_modules_dir.clone(),
         ));
         let document_root = cfg.document_root.clone();
+        let context_store = Arc::new(FileContextStore::new(
+            cfg.themes_dir.clone(),
+            cfg.storage_dir.clone(),
+            cfg.active_theme.clone(),
+        ));
+        let active_theme = cfg.active_theme.clone();
 
         Self {
             app,
@@ -97,7 +110,15 @@ impl Router {
             setting_service,
             theme_engine,
             document_root,
+            lua_dispatcher: None,
+            context_store,
+            active_theme,
         }
+    }
+
+    pub fn with_lua_dispatcher(mut self, dispatcher: LuaDispatcher) -> Self {
+        self.lua_dispatcher = Some(dispatcher);
+        self
     }
 
     pub fn state(&self) -> AppState {
@@ -112,6 +133,9 @@ impl Router {
             setting_service: self.setting_service.clone(),
             theme_engine: self.theme_engine.clone(),
             document_root: self.document_root.clone(),
+            lua_dispatcher: self.lua_dispatcher.clone(),
+            context_store: self.context_store.clone(),
+            active_theme: self.active_theme.clone(),
         }
     }
 
@@ -171,6 +195,11 @@ impl Router {
                 .route("/api/v1/comments/{id}", web::get().to(get_comment))
                 .route("/api/v1/settings/{key}", web::get().to(get_setting))
                 .route("/api/v1/settings/{key}", web::post().to(set_setting))
+                .route("/api/extensions/summary", web::get().to(api_extensions_summary))
+                .route("/api/extensions/dispatch", web::post().to(api_extensions_dispatch))
+                .route("/api/contexts/{context_id}", web::get().to(get_context))
+                .route("/api/contexts/{context_id}", web::put().to(put_context))
+                .route("/api/contexts/{context_id}/reset", web::post().to(reset_context))
                 .service(actix_files::Files::new("/assets", "assets"))
                 .service(actix_files::Files::new("/", self.document_root.clone()).index_file("index.html"))
         })
@@ -182,17 +211,26 @@ impl Router {
 }
 
 async fn render_home(state: web::Data<AppState>) -> impl Responder {
-    let raw_elements = match state.page_service.get_page_by_slug("home").await {
-        Ok(Some(page)) => serde_json::from_str::<serde_json::Value>(&page.content)
-            .unwrap_or_else(|_| serde_json::json!([])),
-        _ => serde_json::json!([]),
+    let resolved = match state.context_store.resolve(Some(&state.active_theme), "home") {
+        Ok(v) => v,
+        Err(e) => return HttpResponse::BadRequest().body(format!("Context error: {}", e)),
     };
-    let resolved_elements = embroidery_core::resolve_elements(&raw_elements);
-
-    let ctx = serde_json::json!({
-        "title": "Embroidery Storefront",
-        "document_root": state.document_root.to_string_lossy(),
-        "elements": resolved_elements,
+    let mut ctx = resolved.merged;
+    if ctx.get("title").and_then(|v| v.as_str()).unwrap_or("").trim().is_empty() {
+        ctx["title"] = serde_json::Value::String("Embroidery Storefront".to_string());
+    }
+    if !ctx.get("elements").map(|v| v.is_array()).unwrap_or(false) {
+        ctx["elements"] = serde_json::json!([]);
+    }
+    if !ctx.get("settings").map(|v| v.is_object()).unwrap_or(false) {
+        ctx["settings"] = serde_json::json!({});
+    }
+    ctx["document_root"] = serde_json::Value::String(state.document_root.to_string_lossy().to_string());
+    ctx["context_id"] = serde_json::Value::String("home".to_string());
+    ctx["theme"] = serde_json::Value::String(state.active_theme.clone());
+    ctx["context_sources"] = serde_json::json!({
+        "default_exists": resolved.default_exists,
+        "override_exists": resolved.override_exists,
     });
     match state.theme_engine.render("index", &ctx) {
         Ok(html) => HttpResponse::Ok()
@@ -229,6 +267,139 @@ async fn get_page_revisions() -> impl Responder {
 
 async fn health() -> impl Responder {
     web::Json(ApiResponse::ok(serde_json::json!({"status": "ok"})))
+}
+
+#[derive(Deserialize)]
+struct ContextQuery {
+    theme: Option<String>,
+}
+
+async fn get_context(
+    state: web::Data<AppState>,
+    path: web::Path<String>,
+    query: web::Query<ContextQuery>,
+) -> impl Responder {
+    let context_id = path.into_inner();
+    let theme = query.theme.as_deref();
+    match state.context_store.resolve(theme, &context_id) {
+        Ok(resolved) => web::Json(ApiResponse::ok(serde_json::json!({
+            "id": resolved.context_id,
+            "theme": resolved.theme,
+            "context": resolved.merged,
+            "default_exists": resolved.default_exists,
+            "override_exists": resolved.override_exists,
+            "default_path": resolved.default_path,
+            "override_path": resolved.override_path,
+        }))),
+        Err(e) => web::Json(ApiResponse::<serde_json::Value>::err(e.to_string())),
+    }
+}
+
+async fn put_context(
+    state: web::Data<AppState>,
+    path: web::Path<String>,
+    query: web::Query<ContextQuery>,
+    body: web::Json<serde_json::Value>,
+) -> impl Responder {
+    let context_id = path.into_inner();
+    let theme = query.theme.as_deref();
+    match state.context_store.save_override(theme, &context_id, body.into_inner()) {
+        Ok(saved_path) => {
+            let resolved = state.context_store.resolve(theme, &context_id);
+            match resolved {
+                Ok(r) => web::Json(ApiResponse::ok(serde_json::json!({
+                    "id": r.context_id,
+                    "theme": r.theme,
+                    "saved_path": saved_path,
+                    "context": r.merged,
+                    "default_exists": r.default_exists,
+                    "override_exists": r.override_exists,
+                }))),
+                Err(e) => web::Json(ApiResponse::<serde_json::Value>::err(e.to_string())),
+            }
+        }
+        Err(e) => web::Json(ApiResponse::<serde_json::Value>::err(e.to_string())),
+    }
+}
+
+async fn reset_context(
+    state: web::Data<AppState>,
+    path: web::Path<String>,
+    query: web::Query<ContextQuery>,
+) -> impl Responder {
+    let context_id = path.into_inner();
+    let theme = query.theme.as_deref();
+    match state.context_store.delete_override(theme, &context_id) {
+        Ok(removed) => {
+            let resolved = state.context_store.resolve(theme, &context_id);
+            match resolved {
+                Ok(r) => web::Json(ApiResponse::ok(serde_json::json!({
+                    "id": r.context_id,
+                    "theme": r.theme,
+                    "removed_override": removed,
+                    "context": r.merged,
+                    "default_exists": r.default_exists,
+                    "override_exists": r.override_exists,
+                }))),
+                Err(e) => web::Json(ApiResponse::<serde_json::Value>::err(e.to_string())),
+            }
+        }
+        Err(e) => web::Json(ApiResponse::<serde_json::Value>::err(e.to_string())),
+    }
+}
+
+#[derive(Deserialize)]
+struct ExtensionDispatchBody {
+    kind: String,
+    provider_id: String,
+    action: String,
+    #[serde(default)]
+    payload: serde_json::Value,
+}
+
+async fn api_extensions_summary(state: web::Data<AppState>) -> impl Responder {
+    let Some(dispatcher) = &state.lua_dispatcher else {
+        return HttpResponse::ServiceUnavailable().json(serde_json::json!({
+            "success": false,
+            "data": null,
+            "error": "Lua dispatcher is not configured"
+        }));
+    };
+    match dispatcher.summary().await {
+        Ok(summary) => HttpResponse::Ok().json(ApiResponse::ok(summary)),
+        Err(e) => HttpResponse::InternalServerError().json(serde_json::json!({
+            "success": false,
+            "data": null,
+            "error": e.to_string()
+        })),
+    }
+}
+
+async fn api_extensions_dispatch(
+    state: web::Data<AppState>,
+    body: web::Json<ExtensionDispatchBody>,
+) -> impl Responder {
+    let Some(dispatcher) = &state.lua_dispatcher else {
+        return HttpResponse::ServiceUnavailable().json(serde_json::json!({
+            "success": false,
+            "data": null,
+            "error": "Lua dispatcher is not configured"
+        }));
+    };
+    let req = embroidery_lua::DispatchRequest {
+        kind: body.kind.clone(),
+        provider_id: body.provider_id.clone(),
+        action: body.action.clone(),
+        payload: body.payload.clone(),
+    };
+    match dispatcher.dispatch(req).await {
+        Ok(resp) => HttpResponse::Ok().json(ApiResponse::ok(resp)),
+        Err(e) => HttpResponse::InternalServerError().json(serde_json::json!({
+            "success": false,
+            "data": null,
+            "error": e.to_string()
+        })),
+    }
 }
 
 async fn list_posts(
