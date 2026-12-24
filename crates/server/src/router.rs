@@ -197,10 +197,15 @@ impl Router {
                 .route("/api/v1/settings/{key}", web::post().to(set_setting))
                 .route("/api/extensions/summary", web::get().to(api_extensions_summary))
                 .route("/api/extensions/dispatch", web::post().to(api_extensions_dispatch))
+                .route("/api/extensions/eval", web::post().to(api_extensions_eval))
+                .route("/api/extensions/reload", web::post().to(api_extensions_reload))
+                .route("/api/extensions/oop", web::get().to(api_extensions_oop))
+                .route("/api/extensions/hooks/{name}", web::post().to(api_extensions_run_hook))
                 .route("/api/contexts/{context_id}", web::get().to(get_context))
                 .route("/api/contexts/{context_id}", web::put().to(put_context))
                 .route("/api/contexts/{context_id}/reset", web::post().to(reset_context))
                 .service(actix_files::Files::new("/assets", "assets"))
+                .service(actix_files::Files::new("/themes", self.app.config().themes_dir.clone()))
                 .service(actix_files::Files::new("/themes", self.app.config().themes_dir.clone()))
                 .service(actix_files::Files::new("/", self.document_root.clone()).index_file("index.html"))
         })
@@ -273,6 +278,16 @@ async fn health() -> impl Responder {
 #[derive(Deserialize)]
 struct ContextQuery {
     theme: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[allow(dead_code)]
+struct ListQuery {
+    page: Option<u64>,
+    per_page: Option<u64>,
+    source: Option<String>,
+    q: Option<String>,
+    sort: Option<String>,
 }
 
 async fn get_context(
@@ -403,12 +418,103 @@ async fn api_extensions_dispatch(
     }
 }
 
+#[derive(Deserialize)]
+struct ExtensionEvalBody {
+    code: String,
+    #[serde(default = "default_script_name")]
+    name: String,
+}
+
+fn default_script_name() -> String {
+    "dynamic.lua".into()
+}
+
+#[derive(Deserialize)]
+struct ExtensionHookBody {
+    #[serde(default)]
+    payload: serde_json::Value,
+    #[serde(default)]
+    filter: bool,
+}
+
+fn dispatcher_unavailable() -> HttpResponse {
+    HttpResponse::ServiceUnavailable().json(serde_json::json!({
+        "success": false,
+        "data": null,
+        "error": "Lua dispatcher is not configured"
+    }))
+}
+
+fn dispatcher_error(e: impl std::fmt::Display) -> HttpResponse {
+    HttpResponse::InternalServerError().json(serde_json::json!({
+        "success": false,
+        "data": null,
+        "error": e.to_string()
+    }))
+}
+
+async fn api_extensions_eval(
+    state: web::Data<AppState>,
+    body: web::Json<ExtensionEvalBody>,
+) -> impl Responder {
+    let Some(dispatcher) = &state.lua_dispatcher else {
+        return dispatcher_unavailable();
+    };
+    match dispatcher
+        .eval(embroidery_lua::EvalRequest {
+            code: body.code.clone(),
+            name: body.name.clone(),
+        })
+        .await
+    {
+        Ok(result) => HttpResponse::Ok().json(ApiResponse::ok(result)),
+        Err(e) => dispatcher_error(e),
+    }
+}
+
+async fn api_extensions_reload(state: web::Data<AppState>) -> impl Responder {
+    let Some(dispatcher) = &state.lua_dispatcher else {
+        return dispatcher_unavailable();
+    };
+    match dispatcher.reload().await {
+        Ok(result) => HttpResponse::Ok().json(ApiResponse::ok(result)),
+        Err(e) => dispatcher_error(e),
+    }
+}
+
+async fn api_extensions_oop(state: web::Data<AppState>) -> impl Responder {
+    let Some(dispatcher) = &state.lua_dispatcher else {
+        return dispatcher_unavailable();
+    };
+    match dispatcher.oop_summary().await {
+        Ok(result) => HttpResponse::Ok().json(ApiResponse::ok(result)),
+        Err(e) => dispatcher_error(e),
+    }
+}
+
+async fn api_extensions_run_hook(
+    state: web::Data<AppState>,
+    name: web::Path<String>,
+    body: web::Json<ExtensionHookBody>,
+) -> impl Responder {
+    let Some(dispatcher) = &state.lua_dispatcher else {
+        return dispatcher_unavailable();
+    };
+    match dispatcher
+        .run_hook(name.into_inner(), body.payload.clone(), body.filter)
+        .await
+    {
+        Ok(result) => HttpResponse::Ok().json(ApiResponse::ok(result)),
+        Err(e) => dispatcher_error(e),
+    }
+}
+
 async fn list_posts(
     svc: web::Data<AppState>,
-    web::Query(params): web::Query<std::collections::HashMap<String, u64>>,
+    query: web::Query<ListQuery>,
 ) -> impl Responder {
-    let page = params.get("page").copied().unwrap_or(1);
-    let per_page = params.get("per_page").copied().unwrap_or(10);
+    let page = query.page.unwrap_or(1);
+    let per_page = query.per_page.unwrap_or(10);
     match svc.post_service.list_posts(page, per_page).await {
         Ok(posts) => web::Json(ApiResponse::ok(posts)),
         Err(e) => web::Json(ApiResponse::<Vec<embroidery_cms::models::Post>>::err(e.to_string())),
@@ -459,10 +565,10 @@ async fn delete_post(
 
 async fn list_pages(
     svc: web::Data<AppState>,
-    web::Query(params): web::Query<std::collections::HashMap<String, u64>>,
+    query: web::Query<ListQuery>,
 ) -> impl Responder {
-    let page = params.get("page").copied().unwrap_or(1);
-    let per_page = params.get("per_page").copied().unwrap_or(10);
+    let page = query.page.unwrap_or(1);
+    let per_page = query.per_page.unwrap_or(10);
     match svc.page_service.list_pages(page, per_page).await {
         Ok(pages) => web::Json(ApiResponse::ok(pages)),
         Err(e) => web::Json(ApiResponse::<Vec<embroidery_cms::models::Page>>::err(e.to_string())),
@@ -524,10 +630,10 @@ async fn get_page_by_slug(
 
 async fn list_users(
     svc: web::Data<AppState>,
-    web::Query(params): web::Query<std::collections::HashMap<String, u64>>,
+    query: web::Query<ListQuery>,
 ) -> impl Responder {
-    let page = params.get("page").copied().unwrap_or(1);
-    let per_page = params.get("per_page").copied().unwrap_or(10);
+    let page = query.page.unwrap_or(1);
+    let per_page = query.per_page.unwrap_or(10);
     match svc.user_service.list_users(page, per_page).await {
         Ok(users) => web::Json(ApiResponse::ok(users)),
         Err(e) => web::Json(ApiResponse::<Vec<embroidery_cms::models::User>>::err(e.to_string())),
@@ -578,10 +684,10 @@ async fn delete_user(
 
 async fn list_media(
     svc: web::Data<AppState>,
-    web::Query(params): web::Query<std::collections::HashMap<String, u64>>,
+    query: web::Query<ListQuery>,
 ) -> impl Responder {
-    let page = params.get("page").copied().unwrap_or(1);
-    let per_page = params.get("per_page").copied().unwrap_or(10);
+    let page = query.page.unwrap_or(1);
+    let per_page = query.per_page.unwrap_or(10);
     match svc.media_service.list_media(page, per_page).await {
         Ok(media) => web::Json(ApiResponse::ok(media)),
         Err(e) => web::Json(ApiResponse::<Vec<embroidery_cms::models::Media>>::err(e.to_string())),
@@ -621,10 +727,10 @@ async fn delete_media(
 
 async fn list_categories(
     svc: web::Data<AppState>,
-    web::Query(params): web::Query<std::collections::HashMap<String, u64>>,
+    query: web::Query<ListQuery>,
 ) -> impl Responder {
-    let page = params.get("page").copied().unwrap_or(1);
-    let per_page = params.get("per_page").copied().unwrap_or(10);
+    let page = query.page.unwrap_or(1);
+    let per_page = query.per_page.unwrap_or(10);
     match svc.category_service.list_categories(page, per_page).await {
         Ok(cats) => web::Json(ApiResponse::ok(cats)),
         Err(e) => web::Json(ApiResponse::<Vec<embroidery_cms::models::Category>>::err(e.to_string())),
@@ -654,10 +760,10 @@ async fn get_category(
 
 async fn list_tags(
     svc: web::Data<AppState>,
-    web::Query(params): web::Query<std::collections::HashMap<String, u64>>,
+    query: web::Query<ListQuery>,
 ) -> impl Responder {
-    let page = params.get("page").copied().unwrap_or(1);
-    let per_page = params.get("per_page").copied().unwrap_or(10);
+    let page = query.page.unwrap_or(1);
+    let per_page = query.per_page.unwrap_or(10);
     match svc.tag_service.list_tags(page, per_page).await {
         Ok(tags) => web::Json(ApiResponse::ok(tags)),
         Err(e) => web::Json(ApiResponse::<Vec<embroidery_cms::models::Tag>>::err(e.to_string())),
@@ -687,10 +793,10 @@ async fn get_tag(
 
 async fn list_comments(
     svc: web::Data<AppState>,
-    web::Query(params): web::Query<std::collections::HashMap<String, u64>>,
+    query: web::Query<ListQuery>,
 ) -> impl Responder {
-    let page = params.get("page").copied().unwrap_or(1);
-    let per_page = params.get("per_page").copied().unwrap_or(10);
+    let page = query.page.unwrap_or(1);
+    let per_page = query.per_page.unwrap_or(10);
     match svc.comment_service.list_comments(page, per_page).await {
         Ok(comments) => web::Json(ApiResponse::ok(comments)),
         Err(e) => web::Json(ApiResponse::<Vec<embroidery_cms::models::Comment>>::err(e.to_string())),

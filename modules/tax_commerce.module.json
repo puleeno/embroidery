@@ -1,0 +1,7 @@
+{
+  "name": "tax_commerce",
+  "version": "0.1.0",
+  "description": "Lua OOP tax, billing, invoice, tax declaration and sales providers",
+  "entrypoint": "tax_commerce.lua",
+  "capabilities": ["tax", "billing", "invoice", "tax_declaration", "sales"]
+}

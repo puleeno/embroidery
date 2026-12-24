@@ -152,7 +152,7 @@ async fn main() -> Result<(), AppError> {
         },
     ];
 
-    let runner = MigrationRunner::new(db.pool().clone());
+    let runner = MigrationRunner::new(db.clone());
     runner.run(&migrations, 1).await?;
 
     app.register(db.clone());

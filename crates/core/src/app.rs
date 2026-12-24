@@ -61,9 +61,11 @@ impl Default for AppConfig {
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(8080),
-            lua_modules_dir: std::env::var("LUA_MODULES_DIR")
-                .ok()
-                .map(std::path::PathBuf::from),
+            lua_modules_dir: Some(
+                std::env::var("LUA_MODULES_DIR")
+                    .map(std::path::PathBuf::from)
+                    .unwrap_or_else(|_| std::path::PathBuf::from("modules")),
+            ),
             document_root: std::env::var("DOCUMENT_ROOT")
                 .map(std::path::PathBuf::from)
                 .unwrap_or_else(|_| std::path::PathBuf::from("public")),

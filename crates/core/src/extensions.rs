@@ -357,6 +357,23 @@ impl ExtensionRegistry {
         self.post_types.get(&slug.to_lowercase()).map(|v| v.clone())
     }
 
+    pub fn get_custom_extension(&self, kind: &str, id: &str) -> Option<ExtensionMeta> {
+        let key = format!("{}:{}", kind.trim().to_lowercase(), id);
+        self.custom_extensions.get(&key).map(|v| v.clone())
+    }
+
+    pub fn list_custom_extensions(&self, kind: &str) -> Vec<ExtensionMeta> {
+        let prefix = format!("{}:", kind.trim().to_lowercase());
+        let mut items: Vec<ExtensionMeta> = self
+            .custom_extensions
+            .iter()
+            .filter(|e| e.key().starts_with(&prefix))
+            .map(|e| e.value().clone())
+            .collect();
+        items.sort_by(|a, b| a.id.cmp(&b.id));
+        items
+    }
+
     pub fn list_post_types(&self) -> Vec<PostTypeDef> {
         self.post_types.iter().map(|v| v.value().clone()).collect()
     }

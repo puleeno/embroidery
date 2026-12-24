@@ -1,0 +1,7 @@
+{
+  "name": "catalog",
+  "version": "0.1.0",
+  "description": "Lua OOP demo module for product and post type registration",
+  "entrypoint": "catalog.lua",
+  "capabilities": ["post_type", "product", "hooks"]
+}

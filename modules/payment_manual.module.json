@@ -1,0 +1,7 @@
+{
+  "name": "payment_manual",
+  "version": "0.1.0",
+  "description": "Lua OOP manual bank transfer payment gateway",
+  "entrypoint": "payment_manual.lua",
+  "capabilities": ["payment_gateway"]
+}

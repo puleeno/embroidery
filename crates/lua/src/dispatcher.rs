@@ -29,10 +29,37 @@ pub struct DispatchResponse {
     pub error: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EvalRequest {
+    pub code: String,
+    #[serde(default = "default_script_name")]
+    pub name: String,
+}
+
+fn default_script_name() -> String {
+    "dynamic.lua".into()
+}
+
 enum DispatcherCommand {
     Dispatch {
         req: DispatchRequest,
         respond_to: oneshot::Sender<Result<DispatchResponse, AppError>>,
+    },
+    Eval {
+        req: EvalRequest,
+        respond_to: oneshot::Sender<Result<JsonValue, AppError>>,
+    },
+    Reload {
+        respond_to: oneshot::Sender<Result<JsonValue, AppError>>,
+    },
+    OopSummary {
+        respond_to: oneshot::Sender<Result<JsonValue, AppError>>,
+    },
+    RunHook {
+        name: String,
+        payload: JsonValue,
+        is_filter: bool,
+        respond_to: oneshot::Sender<Result<JsonValue, AppError>>,
     },
     Summary {
         respond_to: oneshot::Sender<JsonValue>,
@@ -42,7 +69,7 @@ enum DispatcherCommand {
     },
 }
 
-/// Thread-backed dispatcher for Lua provider handlers.
+/// Thread-backed dispatcher for Lua OOP modules and provider handlers.
 ///
 /// mlua (LuaJIT) runtime is kept on a dedicated thread to avoid Send/Sync issues.
 #[derive(Clone)]
@@ -70,9 +97,9 @@ impl LuaDispatcher {
                     }
                 };
 
-                if let Some(dir) = modules_dir {
+                if let Some(dir) = &modules_dir {
                     if dir.exists() {
-                        match runtime.load_modules_from_dir(&dir) {
+                        match runtime.load_modules_from_dir(dir) {
                             Ok(count) => tracing::info!("LuaDispatcher loaded {} module(s) from {:?}", count, dir),
                             Err(e) => tracing::error!("LuaDispatcher failed to load modules from {:?}: {}", dir, e),
                         }
@@ -107,7 +134,31 @@ impl LuaDispatcher {
                                 }));
                             let _ = respond_to.send(result);
                         }
+                        DispatcherCommand::Eval { req, respond_to } => {
+                            let _ = respond_to.send(runtime.eval_code(&req.code, &req.name));
+                        }
+                        DispatcherCommand::Reload { respond_to } => {
+                            let result = match &modules_dir {
+                                Some(dir) => runtime.reload_modules_from_dir(dir).map(|count| {
+                                    serde_json::json!({ "reloaded": count, "dir": dir.to_string_lossy() })
+                                }),
+                                None => Ok(serde_json::json!({ "reloaded": 0, "dir": null })),
+                            };
+                            let _ = respond_to.send(result);
+                        }
+                        DispatcherCommand::OopSummary { respond_to } => {
+                            let _ = respond_to.send(runtime.oop_summary());
+                        }
+                        DispatcherCommand::RunHook { name, payload, is_filter, respond_to } => {
+                            let result = if is_filter {
+                                runtime.run_lua_filter(&name, payload)
+                            } else {
+                                runtime.run_lua_hook(&name, payload)
+                            };
+                            let _ = respond_to.send(result);
+                        }
                         DispatcherCommand::Summary { respond_to } => {
+                            let oop = runtime.oop_summary().unwrap_or(serde_json::json!({}));
                             let summary = serde_json::json!({
                                 "extensions": extensions.summary(),
                                 "modules": extensions.list_modules(),
@@ -119,7 +170,9 @@ impl LuaDispatcher {
                                     "billing_providers": extensions.list_billing_providers(),
                                     "invoice_providers": extensions.list_invoice_providers(),
                                     "tax_declaration_providers": extensions.list_tax_declaration_providers(),
-                                }
+                                    "sales_modules": extensions.list_custom_extensions("sales"),
+                                },
+                                "oop": oop,
                             });
                             let _ = respond_to.send(summary);
                         }
@@ -139,6 +192,56 @@ impl LuaDispatcher {
         let (respond_to, rx) = oneshot::channel();
         self.tx
             .send(DispatcherCommand::Dispatch { req, respond_to })
+            .await
+            .map_err(|_| AppError::internal("lua dispatcher channel closed"))?;
+        rx.await
+            .map_err(|_| AppError::internal("lua dispatcher response dropped"))?
+    }
+
+    pub async fn eval(&self, req: EvalRequest) -> Result<JsonValue, AppError> {
+        let (respond_to, rx) = oneshot::channel();
+        self.tx
+            .send(DispatcherCommand::Eval { req, respond_to })
+            .await
+            .map_err(|_| AppError::internal("lua dispatcher channel closed"))?;
+        rx.await
+            .map_err(|_| AppError::internal("lua dispatcher response dropped"))?
+    }
+
+    pub async fn reload(&self) -> Result<JsonValue, AppError> {
+        let (respond_to, rx) = oneshot::channel();
+        self.tx
+            .send(DispatcherCommand::Reload { respond_to })
+            .await
+            .map_err(|_| AppError::internal("lua dispatcher channel closed"))?;
+        rx.await
+            .map_err(|_| AppError::internal("lua dispatcher response dropped"))?
+    }
+
+    pub async fn oop_summary(&self) -> Result<JsonValue, AppError> {
+        let (respond_to, rx) = oneshot::channel();
+        self.tx
+            .send(DispatcherCommand::OopSummary { respond_to })
+            .await
+            .map_err(|_| AppError::internal("lua dispatcher channel closed"))?;
+        rx.await
+            .map_err(|_| AppError::internal("lua dispatcher response dropped"))?
+    }
+
+    pub async fn run_hook(
+        &self,
+        name: String,
+        payload: JsonValue,
+        is_filter: bool,
+    ) -> Result<JsonValue, AppError> {
+        let (respond_to, rx) = oneshot::channel();
+        self.tx
+            .send(DispatcherCommand::RunHook {
+                name,
+                payload,
+                is_filter,
+                respond_to,
+            })
             .await
             .map_err(|_| AppError::internal("lua dispatcher channel closed"))?;
         rx.await
