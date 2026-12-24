@@ -201,6 +201,7 @@ impl Router {
                 .route("/api/contexts/{context_id}", web::put().to(put_context))
                 .route("/api/contexts/{context_id}/reset", web::post().to(reset_context))
                 .service(actix_files::Files::new("/assets", "assets"))
+                .service(actix_files::Files::new("/themes", self.app.config().themes_dir.clone()))
                 .service(actix_files::Files::new("/", self.document_root.clone()).index_file("index.html"))
         })
         .bind((host, port))?

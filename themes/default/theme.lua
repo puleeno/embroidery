@@ -449,6 +449,199 @@ render_node = function(el)
   return string.format('<%s class="%s"%s%s>%s</%s>', escape_html(tag), escape_html(cls), id_attr(el), style_attr(style), table.concat(inner, "\n"), escape_html(tag))
 end
 
+local MENU_TYPES = { link=true, dropdown=true, flyout=true, half_mega=true, mega=true, columns=true }
+
+local function resolve_item_type(it)
+  if it.menu_type and MENU_TYPES[it.menu_type] then return it.menu_type end
+  local cols = it.columns or {}
+  if #cols > 0 then return "mega" end
+  local kids = it.children or {}
+  for _, c in ipairs(kids) do
+    if c.children and #c.children > 0 then return "flyout" end
+  end
+  if #kids > 0 then return "dropdown" end
+  return "link"
+end
+
+local function render_rich_link(item)
+  local icon = item.icon
+  local icon_html = icon and icon ~= ""
+    and string.format('<i class="%s emb-sh-link-icon" aria-hidden="true"></i>', escape_html(icon)) or ""
+  local tag = item.highlight or item.tag or ""
+  local tag_html = tag ~= ""
+    and string.format('<span class="emb-sh-tag">%s</span>', escape_html(tag)) or ""
+  local desc_html = item.description and item.description ~= ""
+    and string.format('<span class="emb-sh-link-desc">%s</span>', escape_html(item.description)) or ""
+  return string.format('%s<span class="emb-sh-link-text"><span class="emb-sh-link-title">%s%s</span>%s</span>',
+    icon_html, escape_html(item.label or ""), tag_html, desc_html)
+end
+
+local function render_flyout_nodes(nodes, depth)
+  if type(nodes) ~= "table" or #nodes == 0 or depth > 3 then return "" end
+  local out = {}
+  for _, n in ipairs(nodes) do
+    if n and n.label then
+      local kids = type(n.children) == "table" and n.children or {}
+      local has_kids = #kids > 0 and depth < 3
+      local arrow = has_kids and '<i class="fa fa-angle-right emb-sh-sub-arrow" aria-hidden="true"></i>' or ""
+      local sub = has_kids
+        and string.format('<ul class="emb-sh-flyout-sub">%s</ul>', render_flyout_nodes(kids, depth + 1)) or ""
+      table.insert(out, string.format('<li%s><a href="%s">%s%s</a>%s</li>',
+        has_kids and ' class="has-fly-sub"' or "",
+        escape_html(safe_url(n.url)), render_rich_link(n), arrow, sub))
+    end
+  end
+  return table.concat(out, "")
+end
+
+local function render_mega_columns_html(item, mtype)
+  local cols = {}
+  for _, c in ipairs(type(item.columns) == "table" and item.columns or {}) do
+    if c and (c.title or (type(c.links) == "table" and #c.links > 0)) then
+      table.insert(cols, c)
+    end
+  end
+  local promo = nil
+  if type(item.featured) == "table" and item.featured.enabled
+    and (item.featured.title or item.featured.image_url) then
+    promo = item.featured
+  end
+  local col_count = math.max(1, math.min(4, #cols > 0 and #cols or 1))
+
+  local cols_inner = {}
+  for _, col in ipairs(cols) do
+    local title = col.title and col.title ~= ""
+      and string.format('<h4 class="emb-sh-mega-col-title">%s</h4>', escape_html(col.title)) or ""
+    local links = {}
+    for _, l in ipairs(type(col.links) == "table" and col.links or {}) do
+      if l and l.label then
+        table.insert(links, string.format('<li><a href="%s">%s</a></li>', escape_html(safe_url(l.url)), render_rich_link(l)))
+      end
+    end
+    table.insert(cols_inner, string.format('<div class="emb-sh-mega-col">%s<ul class="emb-sh-mega-links">%s</ul></div>',
+      title, table.concat(links, "")))
+  end
+
+  local promo_html = ""
+  if promo then
+    local img = promo.image_url and promo.image_url ~= ""
+      and string.format('<img class="emb-sh-promo-img" src="%s" alt="%s" />', escape_html(safe_url(promo.image_url)), escape_html(promo.title or "")) or ""
+    local title = promo.title and promo.title ~= ""
+      and string.format('<h5 class="emb-sh-promo-title">%s</h5>', escape_html(promo.title)) or ""
+    local desc = promo.description and promo.description ~= ""
+      and string.format('<p class="emb-sh-promo-desc">%s</p>', escape_html(promo.description)) or ""
+    local cta = promo.cta_text and promo.cta_text ~= ""
+      and string.format('<a class="emb-sh-promo-cta" href="%s">%s <i class="fa fa-arrow-right" aria-hidden="true"></i></a>',
+        escape_html(safe_url(promo.cta_url)), escape_html(promo.cta_text)) or ""
+    promo_html = string.format('<div class="emb-sh-promo">%s<div class="emb-sh-promo-body">%s%s%s</div></div>',
+      img, title, desc, cta)
+  end
+
+  local grid_cols = promo and (mtype == "half_mega" and "1.5fr 1fr" or "2.2fr 1fr") or "1fr"
+  local cols_grid = mtype == "half_mega" and math.min(2, col_count) or col_count
+  local inner_cols = #cols_inner > 0 and table.concat(cols_inner, "")
+    or '<div style="font-size:12px;opacity:0.6;">Add columns in Menu Builder</div>'
+
+  return string.format('<div class="emb-sh-mega-inner" style="grid-template-columns:%s;"><div class="emb-sh-mega-cols" style="grid-template-columns:repeat(%s, minmax(0, 1fr));">%s</div>%s</div>',
+    grid_cols, tostring(cols_grid), inner_cols, promo_html)
+end
+
+local function render_desktop_menu_item(it, idx)
+  local mtype = resolve_item_type(it)
+  local icon_html = (it.icon and it.icon ~= "")
+    and string.format('<i class="%s emb-sh-nav-icon" aria-hidden="true"></i>', escape_html(it.icon)) or ""
+  local tag_html = it.highlight and it.highlight ~= ""
+    and string.format('<span class="emb-sh-tag">%s</span>', escape_html(it.highlight)) or ""
+  local kids = {}
+  for _, c in ipairs(type(it.children) == "table" and it.children or {}) do
+    if c and c.label then table.insert(kids, c) end
+  end
+  local cols = type(it.columns) == "table" and it.columns or {}
+  local has_mega = (mtype == "mega" or mtype == "half_mega" or mtype == "columns")
+    and (#cols > 0 or (type(it.featured) == "table" and it.featured.enabled))
+  local has_drop = mtype == "dropdown" and #kids > 0
+  local has_flyout = mtype == "flyout" and #kids > 0
+  local has_panel = has_mega or has_drop or has_flyout
+
+  local li_classes = {}
+  if has_panel then table.insert(li_classes, "has-panel") end
+  if mtype == "mega" and has_panel then table.insert(li_classes, "is-mega-host") end
+  table.insert(li_classes, "item-type-" .. mtype)
+
+  local caret = has_panel and '<i class="fa fa-angle-down emb-sh-caret" aria-hidden="true"></i>' or ""
+  local panel_html = ""
+  if has_drop then
+    local sub = {}
+    for _, ch in ipairs(kids) do
+      table.insert(sub, string.format('<li><a href="%s">%s</a></li>', escape_html(safe_url(ch.url)), render_rich_link(ch)))
+    end
+    panel_html = string.format('<ul class="emb-sh-panel emb-sh-sub">%s</ul>', table.concat(sub, ""))
+  elseif has_flyout then
+    panel_html = string.format('<ul class="emb-sh-panel emb-sh-flyout">%s</ul>', render_flyout_nodes(kids, 1))
+  elseif has_mega then
+    local panel_cls = mtype == "mega" and "emb-sh-panel emb-sh-mega"
+      or (mtype == "half_mega" and "emb-sh-panel emb-sh-half-mega" or "emb-sh-panel emb-sh-columns-panel")
+    panel_html = string.format('<div class="%s">%s</div>', panel_cls, render_mega_columns_html(it, mtype))
+  end
+
+  local aria = has_panel and ' aria-haspopup="true" aria-expanded="false"' or ""
+  return string.format('<li class="%s" data-emb-nav-idx="%s"><a href="%s"%s>%s<span>%s</span>%s%s</a>%s</li>',
+    escape_html(table.concat(li_classes, " ")), tostring(idx),
+    escape_html(safe_url(it.url)), aria, icon_html, escape_html(it.label or ""), tag_html, caret, panel_html)
+end
+
+local function render_mobile_menu_items(items)
+  local out = {}
+  for idx, it in ipairs(type(items) == "table" and items or {}) do
+    if it and it.label then
+      local mtype = resolve_item_type(it)
+      local icon_html = (it.icon and it.icon ~= "")
+        and string.format('<i class="%s" style="opacity:0.75;width:16px;text-align:center;" aria-hidden="true"></i>', escape_html(it.icon)) or ""
+      local tag_html = it.highlight and it.highlight ~= ""
+        and string.format('<span class="emb-sh-tag">%s</span>', escape_html(it.highlight)) or ""
+      local sub_rows = {}
+      if mtype == "mega" or mtype == "half_mega" or mtype == "columns" then
+        for _, col in ipairs(type(it.columns) == "table" and it.columns or {}) do
+          if col.title and col.title ~= "" then
+            table.insert(sub_rows, string.format('<li class="emb-sh-drawer-sub-group">%s</li>', escape_html(col.title)))
+          end
+          for _, l in ipairs(type(col.links) == "table" and col.links or {}) do
+            if l and l.label then
+              local lic = l.icon and l.icon ~= ""
+                and string.format('<i class="%s" aria-hidden="true"></i>', escape_html(l.icon)) or ""
+              table.insert(sub_rows, string.format('<li><a href="%s">%s%s</a></li>', escape_html(safe_url(l.url)), lic, escape_html(l.label)))
+            end
+          end
+        end
+      else
+        for _, ch in ipairs(type(it.children) == "table" and it.children or {}) do
+          if ch and ch.label then
+            local cic = ch.icon and ch.icon ~= ""
+              and string.format('<i class="%s" aria-hidden="true"></i>', escape_html(ch.icon)) or ""
+            local nested = {}
+            for _, g in ipairs(type(ch.children) == "table" and ch.children or {}) do
+              if g and g.label then
+                table.insert(nested, string.format('<li><a href="%s">%s</a></li>', escape_html(safe_url(g.url)), escape_html(g.label)))
+              end
+            end
+            local nested_html = #nested > 0
+              and string.format('<ul class="emb-sh-drawer-sub" style="padding-left:14px;">%s</ul>', table.concat(nested, "")) or ""
+            table.insert(sub_rows, string.format('<li><a href="%s">%s%s</a>%s</li>', escape_html(safe_url(ch.url)), cic, escape_html(ch.label), nested_html))
+          end
+        end
+      end
+      local has_sub = #sub_rows > 0
+      local acc_btn = has_sub
+        and '<button type="button" class="emb-sh-acc-btn" data-emb-acc-toggle aria-label="Expand submenu"><i class="fa fa-angle-down" aria-hidden="true"></i></button>' or ""
+      local sub_wrap = has_sub
+        and string.format('<div class="emb-sh-drawer-sub-wrap"><ul class="emb-sh-drawer-sub">%s</ul></div>', table.concat(sub_rows, "")) or ""
+      table.insert(out, string.format('<li class="emb-sh-drawer-item" data-emb-mob-idx="%s"><div class="emb-sh-drawer-row"><a href="%s">%s<span>%s</span>%s</a>%s</div>%s</li>',
+        tostring(idx), escape_html(safe_url(it.url)), icon_html, escape_html(it.label), tag_html, acc_btn, sub_wrap))
+    end
+  end
+  return table.concat(out, "")
+end
+
 local function render_header(h)
   h = h or {}
   if h.enabled == false then return "" end
@@ -464,7 +657,8 @@ local function render_header(h)
     "anim-" .. (ms.panel_animation or "fade-up"),
     "mobile-mode-" .. (ms.mobile_mode or "slide-right"),
     "nav-align-" .. (ms.menu_align or "center"),
-    ms.hover_underline and "has-hover-line" or ""
+    ms.hover_underline and "has-hover-line" or "",
+    ms.desktop_fullscreen_toggle and "has-desktop-overlay-btn" or ""
   }
   local cls = {}
   for _, c in ipairs(classes) do
@@ -498,28 +692,41 @@ local function render_header(h)
     escape_html(safe_url(h.brand_link or "/")),
     h.logo_url and string.format('<img src="%s" alt="%s" />', escape_html(safe_url(h.logo_url)), escape_html(h.brand_name or "")) or "",
     escape_html(h.brand_name or "Embroidery"))
+
   local nav_items = {}
-  for _, it in ipairs(h.menu_items or {}) do
-    table.insert(nav_items, string.format('<li><a href="%s">%s</a></li>', escape_html(safe_url(it.url)), escape_html(it.label or "")))
+  local mobile_items = {}
+  local menu_items = h.menu_items or {}
+  for idx, it in ipairs(menu_items) do
+    table.insert(nav_items, render_desktop_menu_item(it, idx))
   end
+  mobile_items = render_mobile_menu_items(menu_items)
+
   local nav = string.format('<div class="emb-sh-nav-wrap"><ul class="emb-sh-nav">%s</ul></div>', table.concat(nav_items, ""))
   local cta = (h.show_cta ~= false and h.cta_text and h.cta_text ~= "")
     and string.format('<a class="emb-sh-cta emb-sh-cta-desktop" href="%s">%s</a>', escape_html(safe_url(h.cta_link)), escape_html(h.cta_text)) or ""
   local burger = '<button type="button" class="emb-sh-burger" data-emb-burger aria-label="Toggle menu" aria-expanded="false"><i class="fa fa-bars" aria-hidden="true"></i></button>'
 
-  local inner = brand .. nav .. '<div class="emb-sh-actions">' .. cta .. burger .. '</div>'
+  local inner = brand .. (ms.desktop_fullscreen_toggle and "" or nav) .. '<div class="emb-sh-actions">' .. cta .. burger .. '</div>'
   if h.layout == "minimal" then
-    inner = '<div class="emb-sh-main">' .. brand .. nav .. '</div><div class="emb-sh-actions">' .. cta .. burger .. '</div>'
+    inner = '<div class="emb-sh-main">' .. brand .. (ms.desktop_fullscreen_toggle and "" or nav) .. '</div><div class="emb-sh-actions">' .. cta .. burger .. '</div>'
   elseif h.layout == "split" then
-    inner = nav .. brand .. '<div class="emb-sh-actions">' .. cta .. burger .. '</div>'
+    inner = (ms.desktop_fullscreen_toggle and '<div></div>' or nav) .. brand .. '<div class="emb-sh-actions">' .. cta .. burger .. '</div>'
+  elseif h.layout == "centered" then
+    inner = brand .. (ms.desktop_fullscreen_toggle and "" or nav) .. '<div class="emb-sh-actions">' .. burger .. '</div>'
   end
 
-  return string.format('<header class="%s" style="%s" data-emb-header data-emb-breakpoint="%s" data-emb-trigger="%s" data-emb-mobile-mode="%s">%s<div class="emb-sh-inner">%s</div></header>',
+  local overlay_head = string.format('<div class="emb-sh-overlay-head">%s<button type="button" class="emb-sh-overlay-close" data-emb-overlay-close aria-label="Close menu"><i class="fa fa-times" aria-hidden="true"></i></button></div>', brand)
+  local drawer_cta = (h.show_cta ~= false and h.cta_text and h.cta_text ~= "")
+    and string.format('<a class="emb-sh-cta" style="width:100%%;max-width:320px;" href="%s">%s</a>', escape_html(safe_url(h.cta_link)), escape_html(h.cta_text)) or ""
+  local drawer = string.format('<div class="emb-sh-backdrop" data-emb-backdrop></div><div class="emb-sh-drawer" data-emb-drawer role="dialog" aria-label="Navigation menu">%s<div class="emb-sh-drawer-scroll"><ul class="emb-sh-drawer-list">%s</ul>%s</div></div>',
+    overlay_head, mobile_items, drawer_cta)
+
+  return string.format('<header class="%s" style="%s" data-emb-header data-emb-breakpoint="%s" data-emb-trigger="%s" data-emb-mobile-mode="%s">%s<div class="emb-sh-inner">%s</div>%s</header>',
     escape_html(table.concat(cls, " ")), style,
     tostring(to_num(ms.breakpoint, 960)),
     escape_html(ms.trigger_mode or "hover"),
     escape_html(ms.mobile_mode or "slide-right"),
-    topbar, inner)
+    topbar, inner, drawer)
 end
 
 local function render_footer(f)
@@ -631,6 +838,7 @@ function M.render(template, ctx)
   <link rel="stylesheet" href="/assets/css/frontend.min.css" />
   <link rel="stylesheet" href="/studio.css" />
   <link rel="stylesheet" href="/site-chrome.css" />
+  <link rel="stylesheet" href="/themes/%s/menu.css" />
   <link rel="stylesheet" href="/banner-slider.css" />
   <style>
     html, body { margin: 0; padding: 0; height: auto; min-height: 100%%; overflow: auto; background: %s; %s }
@@ -652,8 +860,11 @@ function M.render(template, ctx)
 %s
   </main>
 %s
+  <script src="/site-chrome.js" defer></script>
+  <script>document.addEventListener('DOMContentLoaded', function(){ if (window.EmbroiderySiteChrome) window.EmbroiderySiteChrome.initAll(document); });</script>
 </body>
-</html>]], escape_html(title), escape_html(page_bg), escape_html(scheme_vars),
+</html>]], escape_html(title), escape_html(ctx.theme or ACTIVE_THEME or "default"),
+    escape_html(page_bg), escape_html(scheme_vars),
     ((settings.show_header ~= false) and render_header(chrome.header) or ""),
     body_html,
     ((settings.show_footer ~= false) and render_footer(chrome.footer) or ""))

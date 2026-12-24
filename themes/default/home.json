@@ -65,29 +65,229 @@
       },
       "menu_items": [
         {
-          "label": "Home",
-          "url": "#",
-          "menu_type": "link"
+          "label": "Platform",
+          "url": "#platform",
+          "menu_type": "mega",
+          "columns": [
+            {
+              "title": "Builder Core",
+              "links": [
+                {
+                  "label": "Visual Canvas",
+                  "url": "#canvas",
+                  "icon": "fa fa-th-large",
+                  "description": "Drag, resize & edit inline"
+                },
+                {
+                  "label": "Header & Menu Builder",
+                  "url": "#header",
+                  "icon": "fa fa-bars",
+                  "description": "Mega, flyout & fullscreen",
+                  "tag": "New"
+                },
+                {
+                  "label": "Responsive Controls",
+                  "url": "#responsive",
+                  "icon": "fa fa-mobile",
+                  "description": "Per-device padding & sizing"
+                }
+              ]
+            },
+            {
+              "title": "Media & Design",
+              "links": [
+                {
+                  "label": "Media Library",
+                  "url": "#media",
+                  "icon": "fa fa-picture-o",
+                  "description": "Custom API upload adapter"
+                },
+                {
+                  "label": "Icon Registry",
+                  "url": "#icons",
+                  "icon": "fa fa-star",
+                  "description": "Extensible JS font API"
+                },
+                {
+                  "label": "Banner Slider",
+                  "url": "#slider",
+                  "icon": "fa fa-sliders",
+                  "description": "Decoupled frontend player"
+                }
+              ]
+            },
+            {
+              "title": "Delivery",
+              "links": [
+                {
+                  "label": "Clean HTML Export",
+                  "url": "#export",
+                  "icon": "fa fa-code",
+                  "description": "Zero bloat relative output"
+                },
+                {
+                  "label": "Reusable Blocks",
+                  "url": "#blocks",
+                  "icon": "fa fa-bookmark",
+                  "description": "Save & share page sections"
+                },
+                {
+                  "label": "JSON Persistence",
+                  "url": "#storage",
+                  "icon": "fa fa-database",
+                  "description": "Atomic file storage engine"
+                }
+              ]
+            }
+          ],
+          "featured": {
+            "enabled": true,
+            "title": "Master Slider Showcase",
+            "description": "Build crisp photographic hero sliders with smooth hardware transitions.",
+            "image_url": "/assets/images/ms-product-studio.jpg",
+            "cta_text": "Explore Slider",
+            "cta_url": "#slider"
+          }
         },
         {
-          "label": "Features",
-          "url": "#features",
-          "menu_type": "link"
+          "label": "Solutions",
+          "url": "#solutions",
+          "menu_type": "half_mega",
+          "columns": [
+            {
+              "title": "By Team",
+              "links": [
+                {
+                  "label": "Product Teams",
+                  "url": "#product",
+                  "icon": "fa fa-users",
+                  "description": "Ship landing pages faster"
+                },
+                {
+                  "label": "Agencies",
+                  "url": "#agencies",
+                  "icon": "fa fa-briefcase",
+                  "description": "Manage reusable kits"
+                },
+                {
+                  "label": "E-Commerce",
+                  "url": "#commerce",
+                  "icon": "fa fa-shopping-bag",
+                  "description": "Campaign banners & grids"
+                }
+              ]
+            },
+            {
+              "title": "By Goal",
+              "links": [
+                {
+                  "label": "Core Web Vitals",
+                  "url": "#vitals",
+                  "icon": "fa fa-tachometer",
+                  "description": "Lightweight zero-runtime CSS"
+                },
+                {
+                  "label": "Brand Launches",
+                  "url": "#launches",
+                  "icon": "fa fa-rocket",
+                  "description": "Editorial full-width stories"
+                }
+              ]
+            }
+          ],
+          "featured": {
+            "enabled": true,
+            "title": "New Layout Kits",
+            "description": "Jumpstart pages with curated sections.",
+            "image_url": "/assets/images/ms-architecture.jpg",
+            "cta_text": "Browse Templates",
+            "cta_url": "#templates"
+          }
         },
         {
-          "label": "Showcase",
-          "url": "#showcase",
-          "menu_type": "link"
+          "label": "Resources",
+          "url": "#resources",
+          "menu_type": "flyout",
+          "children": [
+            {
+              "label": "Documentation",
+              "url": "#docs",
+              "icon": "fa fa-book",
+              "description": "Guides & API specs",
+              "children": [
+                {
+                  "label": "Getting Started",
+                  "url": "#docs-start",
+                  "icon": "fa fa-play-circle"
+                },
+                {
+                  "label": "Media API Adapter",
+                  "url": "#docs-media",
+                  "icon": "fa fa-cloud-upload"
+                },
+                {
+                  "label": "Custom Icon Fonts",
+                  "url": "#docs-icons",
+                  "icon": "fa fa-font"
+                }
+              ]
+            },
+            {
+              "label": "Developer Tools",
+              "url": "#devtools",
+              "icon": "fa fa-terminal",
+              "description": "Export & integration hooks",
+              "children": [
+                {
+                  "label": "HTML Export Options",
+                  "url": "#dev-export",
+                  "icon": "fa fa-download"
+                },
+                {
+                  "label": "Runtime JS API",
+                  "url": "#dev-api",
+                  "icon": "fa fa-code"
+                }
+              ]
+            },
+            {
+              "label": "Changelog",
+              "url": "#changelog",
+              "icon": "fa fa-history",
+              "description": "Latest releases"
+            }
+          ]
         },
         {
-          "label": "About",
-          "url": "#about",
-          "menu_type": "link"
+          "label": "Company",
+          "url": "#company",
+          "menu_type": "dropdown",
+          "children": [
+            {
+              "label": "About Us",
+              "url": "#about",
+              "icon": "fa fa-building-o",
+              "description": "Our craft & mission"
+            },
+            {
+              "label": "Design Manifesto",
+              "url": "#manifesto",
+              "icon": "fa fa-compass",
+              "description": "Speed by default"
+            },
+            {
+              "label": "Contact",
+              "url": "#contact",
+              "icon": "fa fa-envelope-o",
+              "description": "Talk with our team"
+            }
+          ]
         },
         {
-          "label": "Contact",
-          "url": "#contact",
-          "menu_type": "link"
+          "label": "Pricing",
+          "url": "#pricing",
+          "menu_type": "link",
+          "highlight": "Pro"
         }
       ]
     },
@@ -728,5 +928,6 @@
         }
       ]
     }
-  ]
+  ],
+  "menu_preset": "saas-mega"
 }
