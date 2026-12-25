@@ -43,6 +43,7 @@ pub struct AppState {
     pub dashboard_registry: Arc<crate::dashboard_registry::DashboardRegistry>,
     pub filters: Arc<FilterRegistry>,
     pub app: Arc<App>,
+    pub ai_provider: Arc<dyn crate::ai::AiProvider>,
 }
 
 #[derive(Serialize)]
@@ -104,6 +105,7 @@ pub struct Router {
     active_theme: String,
     dashboard_registry: Arc<crate::dashboard_registry::DashboardRegistry>,
     filters: Arc<FilterRegistry>,
+    ai_provider: Arc<dyn crate::ai::AiProvider>,
 }
 
 impl Router {
@@ -180,6 +182,7 @@ impl Router {
             active_theme,
             dashboard_registry,
             filters: Arc::new(FilterRegistry::new()),
+            ai_provider: Arc::new(crate::ai::EchoAiProvider),
         }
     }
 
@@ -225,6 +228,7 @@ impl Router {
             dashboard_registry: self.dashboard_registry.clone(),
             filters: self.filters.clone(),
             app: self.app.clone(),
+            ai_provider: self.ai_provider.clone(),
         }
     }
 
@@ -261,6 +265,10 @@ impl Router {
                 .route("/api/auth/roles", web::get().to(crate::auth::roles))
                 .route("/api/auth/me", web::get().to(crate::auth::me))
                 .route("/health", web::get().to(health))
+                .route("/api/ai/health", web::get().to(crate::ai::ai_health))
+                .route("/api/ai/chat", web::post().to(crate::ai::ai_chat))
+                .route("/api/ai/tools", web::get().to(crate::ai::ai_tools))
+                .route("/api/content/collections", web::get().to(crate::ai::content_collections))
                 .route("/api/config", web::get().to(api_config))
                 // Editor (page builder) API: raw JSON shapes backed by data/store.json.
                 .route("/api/pages", web::get().to(crate::editor_store::list_pages))

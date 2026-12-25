@@ -52,6 +52,7 @@ const PERMISSIONS: &[PermissionDef] = &[
     PermissionDef { id: "themes:manage", label: "Manage themes and site chrome", root_only: false },
     PermissionDef { id: "modules:manage", label: "View and manage modules", root_only: false },
     PermissionDef { id: "settings:manage", label: "Manage settings", root_only: false },
+    PermissionDef { id: "ai:use", label: "Use AI assistant and tools", root_only: false },
     PermissionDef { id: "roles:manage", label: "Manage roles and access", root_only: true },
     PermissionDef { id: "system:manage", label: "Run system and runtime actions", root_only: true },
 ];
@@ -155,6 +156,7 @@ impl Role {
             Role::Manager => &["pages:delete", "posts:delete", "media:delete", "users:read"],
             Role::Editor => &[
                 "dashboard:view",
+                "ai:use",
                 "pages:read",
                 "pages:write",
                 "posts:read",
