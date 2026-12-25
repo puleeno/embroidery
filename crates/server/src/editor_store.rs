@@ -950,6 +950,35 @@ pub async fn delete_media(state: web::Data<AppState>, path: web::Path<String>) -
     }
 }
 
+pub async fn update_media(
+    state: web::Data<AppState>,
+    path: web::Path<String>,
+    body: web::Json<Value>,
+) -> HttpResponse {
+    let id = path.into_inner();
+    let body = body.into_inner();
+    let result = with_store_mut(&state.document_root, |store| {
+        let Some(mut item) = pairs_get(store, "mediaItems", &id).cloned() else {
+            return Err(not_found("Uploaded media item not found"));
+        };
+        if let Some(name) = body.get("name").and_then(Value::as_str) {
+            let name = truncate_chars(name.trim(), 140);
+            if !name.is_empty() {
+                item["name"] = Value::String(name);
+            }
+        }
+        if let Some(alt) = body.get("alt").and_then(Value::as_str) {
+            item["alt"] = Value::String(truncate_chars(alt.trim(), 200));
+        }
+        pairs_set(store, "mediaItems", &id, item.clone());
+        Ok(item)
+    });
+    match result {
+        Ok(updated) => HttpResponse::Ok().json(updated),
+        Err(response) => response,
+    }
+}
+
 // ---------- Shapes & preview ----------
 
 pub async fn get_shape(state: web::Data<AppState>, path: web::Path<String>) -> HttpResponse {

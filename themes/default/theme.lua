@@ -261,14 +261,16 @@ local function render_widget(widget)
   elseif wt == "accordion" or wt == "toggle" then
     local items = s.items or s.tabs or {}
     local out = {}
+    local is_toggle = (wt == "toggle")
+    local attr = is_toggle and "data-toggle-idx" or "data-acc-idx"
     for i, it in ipairs(items) do
       local open = (i == 1)
       local title = it.title or it.tab_title or ("Item " .. i)
       local content = it.content or it.tab_content or ""
-      table.insert(out, string.format('<div class="emb-acc-item"><button type="button" class="emb-acc-title %s" style="width:100%%;text-align:left;background:none;border:1px solid #e6e9ec;padding:10px 12px;cursor:pointer;color:%s;"><span>%s</span></button><div class="emb-acc-body" style="display:%s;padding:10px 12px;border:1px solid #e6e9ec;border-top:0;">%s</div></div>',
-        open and "active" or "", escape_html(s.accent_color or "#495157"), escape_html(title), open and "block" or "none", rich_text(content)))
+      table.insert(out, string.format('<div class="emb-acc-item"><button type="button" class="emb-acc-title %s" %s="%s" aria-expanded="%s" style="width:100%%;text-align:left;background:none;border:1px solid #e6e9ec;padding:10px 12px;cursor:pointer;color:%s;"><span>%s</span></button><div class="emb-acc-body" style="display:%s;padding:10px 12px;border:1px solid #e6e9ec;border-top:0;">%s</div></div>',
+        open and "active" or "", attr, i-1, open and "true" or "false", escape_html(s.accent_color or "#495157"), escape_html(title), open and "block" or "none", rich_text(content)))
     end
-    return string.format('<div class="emb-accordion">%s</div>', table.concat(out, ""))
+    return string.format('<div class="emb-accordion" data-acc-mode="%s">%s</div>', is_toggle and "toggle" or "accordion", table.concat(out, ""))
 
   elseif wt == "social-icons" then
     local items = s.items or s.social_icon_list or {}

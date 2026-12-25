@@ -23,7 +23,13 @@ pub async fn api_dashboard_registry(state: web::Data<AppState>) -> impl Responde
 }
 
 /// `POST /api/dashboard/refresh` — rescan module manifests from disk.
-pub async fn api_dashboard_refresh(state: web::Data<AppState>) -> impl Responder {
+pub async fn api_dashboard_refresh(
+    state: web::Data<AppState>,
+    user: crate::auth::AuthenticatedUser,
+) -> impl Responder {
+    if let Err(resp) = crate::rbac::require_permission(&user.0, "system:manage") {
+        return resp;
+    }
     match state.dashboard_registry.reload() {
         Ok(snapshot) => HttpResponse::Ok().json(ApiResponse::ok(snapshot)),
         Err(e) => HttpResponse::InternalServerError()

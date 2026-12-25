@@ -26,9 +26,40 @@
     }
   }
 
+  function toggleAccordion(button) {
+    var item = button.closest('.emb-acc-item');
+    var group = button.closest('.emb-accordion');
+    if (!item || !group) return;
+    var body = item.querySelector('.emb-acc-body');
+    if (!body) return;
+    var isToggle = group.getAttribute('data-acc-mode') === 'toggle';
+    var willOpen = body.style.display === 'none';
+    if (!isToggle) {
+      var items = group.querySelectorAll('.emb-acc-item');
+      for (var i = 0; i < items.length; i++) {
+        if (items[i] === item) continue;
+        var otherBody = items[i].querySelector('.emb-acc-body');
+        var otherBtn = items[i].querySelector('.emb-acc-title');
+        if (otherBody) otherBody.style.display = 'none';
+        if (otherBtn) {
+          otherBtn.classList.remove('active');
+          otherBtn.setAttribute('aria-expanded', 'false');
+        }
+      }
+    }
+    body.style.display = willOpen ? 'block' : 'none';
+    button.classList.toggle('active', willOpen);
+    button.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+  }
+
   document.addEventListener('click', function (event) {
     var target = event.target;
     if (!target || !target.closest) return;
+    var accButton = target.closest('.emb-accordion button.emb-acc-title');
+    if (accButton) {
+      toggleAccordion(accButton);
+      return;
+    }
     var button = target.closest('.emb-tabs button[data-tab-idx]');
     if (!button) return;
     if (!button.parentElement || !button.parentElement.classList.contains('emb-tabs-headers')) return;

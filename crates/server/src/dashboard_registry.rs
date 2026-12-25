@@ -17,6 +17,21 @@ use tracing::{info, warn};
 
 const MANIFEST_SUFFIX: &str = ".module.json";
 
+/// Turns a Lua module stem like `shipping_flat` into a sidebar label.
+fn humanize_module_id(id: &str) -> String {
+    id.split(|c: char| c == '_' || c == '-' || c == '.')
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            let mut chars = part.chars();
+            match chars.next() {
+                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 fn default_order() -> i32 {
     100
 }
@@ -272,9 +287,14 @@ impl DashboardRegistry {
         // its manifest does not declare dedicated screens/widgets.
         for module in modules.values_mut() {
             if module.menus.is_empty() {
+                let title = if module.name.is_empty() || module.name == module.module {
+                    humanize_module_id(&module.module)
+                } else {
+                    module.name.clone()
+                };
                 module.menus.push(MenuContribution {
                     id: format!("modules.{}", module.module),
-                    title: module.name.clone(),
+                    title,
                     icon: Some("◈".into()),
                     route: "/modules".into(),
                     permission: Some("dashboard:view".into()),

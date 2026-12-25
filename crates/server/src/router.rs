@@ -258,6 +258,7 @@ impl Router {
                 .route("/dashboard", web::get().to(crate::dashboard::render_dashboard))
                 .route("/dashboard/{tail:.*}", web::get().to(crate::dashboard::render_dashboard))
                 .route("/api/auth/login", web::post().to(crate::auth::login))
+                .route("/api/auth/roles", web::get().to(crate::auth::roles))
                 .route("/api/auth/me", web::get().to(crate::auth::me))
                 .route("/health", web::get().to(health))
                 .route("/api/config", web::get().to(api_config))
@@ -292,6 +293,7 @@ impl Router {
                 .route("/api/media", web::get().to(crate::editor_store::list_media))
                 .route("/api/media", web::post().to(crate::editor_store::upload_media))
                 .route("/api/media/{id}", web::delete().to(crate::editor_store::delete_media))
+                .route("/api/media/{id}", web::put().to(crate::editor_store::update_media))
                 .route("/api/shapes/{name}", web::get().to(crate::editor_store::get_shape))
                 .route("/preview/{id}", web::get().to(crate::editor_store::render_preview))
                 .route("/api/v1/posts", web::get().to(list_posts))
@@ -585,8 +587,12 @@ fn dispatcher_error(e: impl std::fmt::Display) -> HttpResponse {
 
 async fn api_extensions_eval(
     state: web::Data<AppState>,
+    user: crate::auth::AuthenticatedUser,
     body: web::Json<ExtensionEvalBody>,
 ) -> impl Responder {
+    if let Err(resp) = crate::rbac::require_permission(&user.0, "system:manage") {
+        return resp;
+    }
     let Some(dispatcher) = &state.lua_dispatcher else {
         return dispatcher_unavailable();
     };
@@ -602,7 +608,13 @@ async fn api_extensions_eval(
     }
 }
 
-async fn api_extensions_reload(state: web::Data<AppState>) -> impl Responder {
+async fn api_extensions_reload(
+    state: web::Data<AppState>,
+    user: crate::auth::AuthenticatedUser,
+) -> impl Responder {
+    if let Err(resp) = crate::rbac::require_permission(&user.0, "system:manage") {
+        return resp;
+    }
     let Some(dispatcher) = &state.lua_dispatcher else {
         return dispatcher_unavailable();
     };
@@ -630,9 +642,13 @@ async fn api_extensions_oop(state: web::Data<AppState>) -> impl Responder {
 
 async fn api_extensions_run_hook(
     state: web::Data<AppState>,
+    user: crate::auth::AuthenticatedUser,
     name: web::Path<String>,
     body: web::Json<ExtensionHookBody>,
 ) -> impl Responder {
+    if let Err(resp) = crate::rbac::require_permission(&user.0, "system:manage") {
+        return resp;
+    }
     let Some(dispatcher) = &state.lua_dispatcher else {
         return dispatcher_unavailable();
     };
@@ -766,55 +782,75 @@ async fn get_page_by_slug(
 
 async fn list_users(
     svc: web::Data<AppState>,
+    user: crate::auth::AuthenticatedUser,
     query: web::Query<ListQuery>,
 ) -> impl Responder {
+    if let Err(resp) = crate::rbac::require_permission(&user.0, "users:read") {
+        return resp;
+    }
     let page = query.page.unwrap_or(1);
     let per_page = query.per_page.unwrap_or(10);
     match svc.user_service.list_users(page, per_page).await {
-        Ok(users) => web::Json(ApiResponse::ok(users)),
-        Err(e) => web::Json(ApiResponse::<Vec<embroidery_cms::models::User>>::err(e.to_string())),
+        Ok(users) => HttpResponse::Ok().json(ApiResponse::ok(users)),
+        Err(e) => HttpResponse::Ok().json(ApiResponse::<Vec<embroidery_cms::models::User>>::err::<Vec<embroidery_cms::models::User>>(e.to_string())),
     }
 }
 
 async fn create_user(
     svc: web::Data<AppState>,
+    user: crate::auth::AuthenticatedUser,
     payload: web::Json<embroidery_cms::models::User>,
 ) -> impl Responder {
+    if let Err(resp) = crate::rbac::require_permission(&user.0, "users:manage") {
+        return resp;
+    }
     match svc.user_service.create_user(payload.into_inner()).await {
-        Ok(user) => web::Json(ApiResponse::ok(user)),
-        Err(e) => web::Json(ApiResponse::<embroidery_cms::models::User>::err(e.to_string())),
+        Ok(user) => HttpResponse::Ok().json(ApiResponse::ok(user)),
+        Err(e) => HttpResponse::Ok().json(ApiResponse::<embroidery_cms::models::User>::err::<embroidery_cms::models::User>(e.to_string())),
     }
 }
 
 async fn get_user(
     svc: web::Data<AppState>,
+    user: crate::auth::AuthenticatedUser,
     id: web::Path<String>,
 ) -> impl Responder {
+    if let Err(resp) = crate::rbac::require_permission(&user.0, "users:read") {
+        return resp;
+    }
     match svc.user_service.get_user(&id).await {
-        Ok(Some(user)) => web::Json(ApiResponse::ok(user)),
-        Ok(None) => web::Json(ApiResponse::<embroidery_cms::models::User>::err("Not found".into())),
-        Err(e) => web::Json(ApiResponse::<embroidery_cms::models::User>::err(e.to_string())),
+        Ok(Some(user)) => HttpResponse::Ok().json(ApiResponse::ok(user)),
+        Ok(None) => HttpResponse::Ok().json(ApiResponse::<embroidery_cms::models::User>::err::<embroidery_cms::models::User>("Not found".into())),
+        Err(e) => HttpResponse::Ok().json(ApiResponse::<embroidery_cms::models::User>::err::<embroidery_cms::models::User>(e.to_string())),
     }
 }
 
 async fn update_user(
     svc: web::Data<AppState>,
+    user: crate::auth::AuthenticatedUser,
     id: web::Path<String>,
     payload: web::Json<embroidery_cms::models::User>,
 ) -> impl Responder {
+    if let Err(resp) = crate::rbac::require_permission(&user.0, "users:manage") {
+        return resp;
+    }
     match svc.user_service.update_user(&id, payload.into_inner()).await {
-        Ok(user) => web::Json(ApiResponse::ok(user)),
-        Err(e) => web::Json(ApiResponse::<embroidery_cms::models::User>::err(e.to_string())),
+        Ok(user) => HttpResponse::Ok().json(ApiResponse::ok(user)),
+        Err(e) => HttpResponse::Ok().json(ApiResponse::<embroidery_cms::models::User>::err::<embroidery_cms::models::User>(e.to_string())),
     }
 }
 
 async fn delete_user(
     svc: web::Data<AppState>,
+    user: crate::auth::AuthenticatedUser,
     id: web::Path<String>,
 ) -> impl Responder {
+    if let Err(resp) = crate::rbac::require_permission(&user.0, "users:manage") {
+        return resp;
+    }
     match svc.user_service.delete_user(&id).await {
-        Ok(()) => web::Json(ApiResponse::ok(())),
-        Err(e) => web::Json(ApiResponse::<()>::err(e.to_string())),
+        Ok(()) => HttpResponse::Ok().json(ApiResponse::ok(())),
+        Err(e) => HttpResponse::Ok().json(ApiResponse::<()>::err::<()>(e.to_string())),
     }
 }
 

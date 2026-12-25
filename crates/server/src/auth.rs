@@ -9,62 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::future::{ready, Ready};
 use std::sync::Arc;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Role {
-    Admin,
-    Editor,
-    Author,
-    Viewer,
-}
-
-impl Role {
-    pub fn from_str(s: &str) -> Self {
-        match s.to_lowercase().as_str() {
-            "admin" => Role::Admin,
-            "editor" => Role::Editor,
-            "author" => Role::Author,
-            _ => Role::Viewer,
-        }
-    }
-
-    pub fn permissions(&self) -> &'static [&'static str] {
-        match self {
-            Role::Admin => &[
-                "dashboard:view",
-                "pages:read",
-                "pages:write",
-                "posts:read",
-                "posts:write",
-                "media:read",
-                "media:write",
-                "themes:manage",
-                "users:manage",
-            ],
-            Role::Editor => &[
-                "dashboard:view",
-                "pages:read",
-                "pages:write",
-                "posts:read",
-                "posts:write",
-                "media:read",
-                "media:write",
-            ],
-            Role::Author => &[
-                "dashboard:view",
-                "posts:read",
-                "posts:write",
-                "media:read",
-                "media:write",
-            ],
-            Role::Viewer => &["dashboard:view", "pages:read", "posts:read", "media:read"],
-        }
-    }
-
-    pub fn has_permission(&self, perm: &str) -> bool {
-        self.permissions().contains(&perm)
-    }
-}
+pub use crate::rbac::Role;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AuthClaims {
@@ -143,9 +88,9 @@ impl PasetoAuth {
         let role_str = payload
             .get_claim("role")
             .and_then(|v| v.as_str())
-            .unwrap_or("viewer");
+            .unwrap_or("guest");
         let role = Role::from_str(role_str);
-        let permissions = role.permissions().iter().map(|s| s.to_string()).collect();
+        let permissions = role.permissions().into_iter().map(|s| s.to_string()).collect();
 
         Ok(AuthClaims {
             sub,
@@ -219,6 +164,14 @@ pub async fn login(
         .map(Role::from_str)
         .unwrap_or(Role::Admin);
 
+    // Root is reserved for owner / technician accounts.
+    if role.is_root() && !crate::rbac::is_root_login_allowed(&body.email) {
+        return HttpResponse::Forbidden().json(serde_json::json!({
+            "success": false,
+            "error": "Root role is restricted to owner / technician accounts"
+        }));
+    }
+
     match auth.issue_token(&body.email, &body.email, role) {
         Ok(token) => HttpResponse::Ok().json(serde_json::json!({
             "success": true,
@@ -242,5 +195,29 @@ pub async fn me(user: AuthenticatedUser) -> impl Responder {
     HttpResponse::Ok().json(serde_json::json!({
         "success": true,
         "data": user.0
+    }))
+}
+
+/// `GET /api/auth/roles` — role catalog, hierarchy and permission matrix.
+pub async fn roles() -> impl Responder {
+    let roles: Vec<serde_json::Value> = Role::ALL
+        .iter()
+        .map(|role| {
+            serde_json::json!({
+                "id": role.as_str(),
+                "label": role.label(),
+                "description": role.description(),
+                "level": role.level(),
+                "root_only": role.root_only(),
+                "permissions": role.permissions(),
+            })
+        })
+        .collect();
+    HttpResponse::Ok().json(serde_json::json!({
+        "success": true,
+        "data": {
+            "roles": roles,
+            "permissions": crate::rbac::permission_catalog(),
+        }
     }))
 }

@@ -181,6 +181,8 @@ class DashboardApp {
     const params = Object.assign({}, resolved ? resolved.params : {}, location.params || {});
     this.activeScreen = screen;
     this.shell.setTitle(screen ? screen.title : 'Dashboard');
+    this.shell.setDescription(screen ? screen.description : '');
+    this.shell.setPageActions('');
     this.refreshSidebar();
 
     const view = this.shell.view;

@@ -6,6 +6,7 @@ pub mod document_filters;
 pub mod editor_config;
 pub mod editor_store;
 pub mod middleware;
+pub mod rbac;
 pub mod router;
 
 pub use context_store::FileContextStore;

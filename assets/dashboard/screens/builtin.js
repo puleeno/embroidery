@@ -1,4 +1,6 @@
 import { escapeHtml, formatBytes, formatDate } from '../core/dom.js';
+import { renderMediaScreen } from './media.js';
+import { renderRolesScreen } from './roles.js';
 
 function statCard(label, key) {
   return `<div class="vibe-stat"><div class="vibe-stat-label">${escapeHtml(label)}</div><div class="vibe-stat-value" data-stat="${escapeHtml(key)}">…</div></div>`;
@@ -201,16 +203,19 @@ async function renderModules(container, ctx) {
       .map((m) => {
         const manifest = modules.find((x) => x.module === m.id);
         const own = instances.filter((i) => i.module_id === m.id || (i.key || '').startsWith(m.id + ':'));
-        const caps = (m.capabilities || []).join(', ') || '—';
-        const style = selected && selected === m.id ? ' style="background:#fff8e6"' : '';
+        const caps = (m.capabilities || [])
+          .map((cap) => `<span class="vibe-module-tag">${escapeHtml(cap)}</span>`)
+          .join(' ') || '<span class="muted">—</span>';
+        const style = selected && selected === m.id ? ' style="background:#f0f9ff"' : '';
         return (
           `<tr${style}>` +
           `<td><strong>${escapeHtml(m.id)}</strong>${selected === m.id ? ' <span class="muted">(selected)</span>' : ''}</td>` +
+          `<td><span class="vibe-status ok">Active</span></td>` +
           `<td>${escapeHtml(m.version || manifest?.version || '0.1.0')}</td>` +
           `<td>${escapeHtml(m.description || manifest?.description || '—')}</td>` +
-          `<td>${escapeHtml(caps)}</td>` +
+          `<td>${caps}</td>` +
           `<td>${own.length}</td>` +
-          `<td>${(manifest?.screens || []).map((s) => s.id).join(', ') || '—'}</td>` +
+          `<td>${escapeHtml((manifest?.screens || []).map((s) => s.id).join(', ') || '—')}</td>` +
           '</tr>'
         );
       })
@@ -234,13 +239,12 @@ async function renderModules(container, ctx) {
             <p class="muted" style="margin:4px 0 0">Modules loaded by the Lua runtime and their registered OOP instances.</p>
           </div>
           <div class="vibe-toolbar-actions">
-            <button class="vibe-btn" data-refresh-registry>Refresh registry</button>
-            <button class="vibe-btn" data-reload-modules>Reload Lua modules</button>
+            ${ctx.hasPermission('system:manage') ? '<button class="vibe-btn" data-refresh-registry>Refresh registry</button><button class="vibe-btn" data-reload-modules>Reload Lua modules</button>' : ''}
           </div>
         </div>
         ${
           loaded.length
-            ? `<div class="vibe-table-wrap"><table class="vibe-table"><thead><tr><th>Module</th><th>Version</th><th>Description</th><th>Capabilities</th><th>Instances</th><th>Screens</th></tr></thead><tbody>${rows}</tbody></table></div>`
+            ? `<div class="vibe-table-wrap"><table class="vibe-table"><thead><tr><th>Module</th><th>Status</th><th>Version</th><th>Description</th><th>Capabilities</th><th>Instances</th><th>Screens</th></tr></thead><tbody>${rows}</tbody></table></div>`
             : '<div class="vibe-slot-empty">No Lua modules loaded. Check LUA_MODULES_DIR and call POST /api/extensions/reload.</div>'
         }
       </div>
@@ -285,27 +289,33 @@ async function renderModules(container, ctx) {
       if (node) node.textContent = String(value);
     }
 
-    container.querySelector('[data-refresh-registry]').addEventListener('click', async () => {
-      try {
-        await ctx.api.post('/api/dashboard/refresh', {});
-        await ctx.app.loadRegistry();
-        ctx.app.notify('Dashboard registry refreshed', 'success');
-        await draw();
-      } catch (error) {
-        ctx.app.notify(error.message, 'error');
-      }
-    });
+    const refreshBtn = container.querySelector('[data-refresh-registry]');
+    if (refreshBtn) {
+      refreshBtn.addEventListener('click', async () => {
+        try {
+          await ctx.api.post('/api/dashboard/refresh', {});
+          await ctx.app.loadRegistry();
+          ctx.app.notify('Dashboard registry refreshed', 'success');
+          await draw();
+        } catch (error) {
+          ctx.app.notify(error.message, 'error');
+        }
+      });
+    }
 
-    container.querySelector('[data-reload-modules]').addEventListener('click', async () => {
-      try {
-        await ctx.api.post('/api/extensions/reload', {});
-        await ctx.app.loadRegistry();
-        ctx.app.notify('Lua modules reloaded', 'success');
-        await draw();
-      } catch (error) {
-        ctx.app.notify(error.message, 'error');
-      }
-    });
+    const reloadBtn = container.querySelector('[data-reload-modules]');
+    if (reloadBtn) {
+      reloadBtn.addEventListener('click', async () => {
+        try {
+          await ctx.api.post('/api/extensions/reload', {});
+          await ctx.app.loadRegistry();
+          ctx.app.notify('Lua modules reloaded', 'success');
+          await draw();
+        } catch (error) {
+          ctx.app.notify(error.message, 'error');
+        }
+      });
+    }
   };
 
   await draw();
@@ -518,77 +528,7 @@ export function registerBuiltinScreens(registry) {
       permission: 'media:read',
       order: 30,
       description: 'Media library with upload.',
-      async render(container, ctx) {
-        container.innerHTML = `
-          <div class="vibe-card">
-            <div class="vibe-toolbar">
-              <input type="file" id="media-file" accept="image/*,video/*,application/pdf" />
-              <button class="vibe-btn vibe-btn-primary" id="media-upload">Upload</button>
-              <button class="vibe-btn" id="media-refresh">Refresh</button>
-            </div>
-            <div data-table><p class="muted">Loading...</p></div>
-          </div>
-        `;
-        const tableHost = container.querySelector('[data-table]');
-        const uploadBtn = container.querySelector('#media-upload');
-        const refreshBtn = container.querySelector('#media-refresh');
-        const fileInput = container.querySelector('#media-file');
-
-        const load = async () => {
-          tableHost.innerHTML = '<p class="muted">Loading...</p>';
-          try {
-            const data = await ctx.api.get('/api/v1/media');
-            const items = Array.isArray(data) ? data : [];
-            if (items.length === 0) {
-              tableHost.innerHTML = '<p class="muted">No media files yet.</p>';
-              return;
-            }
-            let html = '<div class="vibe-grid">';
-            items.forEach((m) => {
-              html += `<div class="vibe-card" style="text-align:center;">
-                <img src="${escapeHtml(m.url || '')}" alt="${escapeHtml(m.original_name || m.filename)}" style="max-width:100%;max-height:120px;border-radius:8px;margin-bottom:8px;" onerror="this.style.display='none'" />
-                <p class="muted" style="font-size:12px;">${escapeHtml(m.original_name || m.filename)}</p>
-                <p class="muted" style="font-size:11px;">${escapeHtml(m.mime_type)} · ${formatBytes(m.size)}</p>
-              </div>`;
-            });
-            html += '</div>';
-            tableHost.innerHTML = html;
-          } catch (error) {
-            tableHost.innerHTML = `<p class="vibe-error">${escapeHtml(error.message)}</p>`;
-          }
-        };
-
-        uploadBtn.addEventListener('click', async () => {
-          const file = fileInput.files[0];
-          if (!file) { alert('Select a file first'); return; }
-          uploadBtn.textContent = 'Uploading...';
-          uploadBtn.disabled = true;
-          const reader = new FileReader();
-          reader.onload = async () => {
-            try {
-              const base64 = reader.result.split(',')[1];
-              await ctx.api.post('/api/v1/media/upload', {
-                filename: file.name,
-                mime_type: file.type,
-                data: base64,
-              });
-              uploadBtn.textContent = 'Upload';
-              uploadBtn.disabled = false;
-              fileInput.value = '';
-              await load();
-            } catch (e) {
-              uploadBtn.textContent = 'Upload';
-              uploadBtn.disabled = false;
-              alert(e.message);
-            }
-          };
-          reader.readAsDataURL(file);
-        });
-
-        refreshBtn.addEventListener('click', load);
-        await load();
-        return () => {};
-      },
+      render: renderMediaScreen,
     },
     {
       id: 'modules',
@@ -596,10 +536,21 @@ export function registerBuiltinScreens(registry) {
       title: 'Modules',
       route: '/modules',
       icon: '⚙',
-      permission: 'dashboard:view',
+      permission: 'modules:manage',
       order: 35,
       description: 'Loaded modules and dashboard contributions.',
       render: renderModules,
+    },
+    {
+      id: 'roles',
+      kind: 'builtin',
+      title: 'Roles & Access',
+      route: '/roles',
+      icon: '⛨',
+      permission: 'users:manage',
+      order: 40,
+      description: 'Role hierarchy, permissions and access matrix.',
+      render: renderRolesScreen,
     },
     {
       id: 'not-found',
