@@ -3,5 +3,44 @@
   "version": "0.1.0",
   "description": "Lua OOP manual bank transfer payment gateway",
   "entrypoint": "payment_manual.lua",
-  "capabilities": ["payment_gateway"]
+  "capabilities": ["payment_gateway"],
+  "dashboard": {
+    "menus": [
+      {
+        "id": "payment_manual",
+        "title": "Payments",
+        "icon": "▤",
+        "route": "/payments",
+        "permission": "dashboard:view",
+        "order": 50,
+        "section": "Modules"
+      }
+    ],
+    "screens": [
+      {
+        "id": "payment_manual.gateway",
+        "title": "Manual payment gateway",
+        "route": "/payments",
+        "icon": "▤",
+        "permission": "dashboard:view",
+        "description": "Test the manual bank transfer gateway from an isolated module frame.",
+        "order": 50,
+        "script": "payment_manual.dashboard.js",
+        "entry": "payment_manual.gateway"
+      }
+    ],
+    "widgets": [
+      {
+        "id": "payment_manual.overview",
+        "title": "Manual payment",
+        "screen": "overview",
+        "region": "side",
+        "permission": "dashboard:view",
+        "description": "Payment gateway panel on the overview screen.",
+        "order": 10,
+        "script": "payment_manual.dashboard.js",
+        "entry": "payment_manual.overview"
+      }
+    ]
+  }
 }

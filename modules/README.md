@@ -88,3 +88,56 @@ curl -X POST http://localhost:8080/api/extensions/dispatch \
   -H 'Content-Type: application/json' \
   -d '{"kind":"payment","provider_id":"live_gw","action":"create_intent","payload":{"amount":100}}'
 ```
+
+## Dashboard contributions (SPA tại `/dashboard`)
+
+Dashboard SPA có router riêng (History API) và kiến trúc contribution để module đăng ký menu, màn hình, widget. Module khai báo trong `<name>.module.json` dưới khoá `dashboard`:
+
+```json
+{
+  "name": "catalog",
+  "dashboard": {
+    "menus": [
+      { "id": "catalog", "title": "Catalog", "route": "/catalog", "permission": "dashboard:view", "order": 40 }
+    ],
+    "screens": [
+      { "id": "catalog.products", "title": "Catalog products", "route": "/catalog", "script": "catalog.dashboard.js", "entry": "catalog.products" }
+    ],
+    "widgets": [
+      { "id": "catalog.overview", "title": "Catalog module", "screen": "overview", "region": "main", "script": "catalog.dashboard.js", "entry": "catalog.overview" }
+    ]
+  }
+}
+```
+
+| Field | Ý nghĩa |
+|---|---|
+| `menus[]` | Mục sidebar: `id`, `title`, `icon`, `route`, `permission`, `order`, `section` |
+| `screens[]` | Route SPA riêng: `id`, `title`, `route` (hỗ trợ `:param`), `script`, `entry`, `permission`. Screen không có `script` nhưng có `regions[]` sẽ là **composite screen** để các module khác đóng góp widget |
+| `widgets[]` | Panel của module đặt vào slot `screen + region` (ví dụ `overview.main`), chạy isolated |
+
+### Isolated module JS
+
+Script dashboard của module chạy trong iframe `sandbox="allow-scripts"` (opaque origin, CSP chặn network/DOM cha). Module không gọi `fetch` trực tiếp mà dùng bridge:
+
+```js
+dashboard.register('catalog.products', async function (root, ctx) {
+  const items = await dashboard.api.get('/api/v1/products');
+  root.innerHTML = '...';
+});
+```
+
+Bridge API (Command pattern, xử lý tại host):
+
+| API | Mô tả |
+|---|---|
+| `dashboard.register(id, fn)` | Đăng ký handler cho screen/widget entry |
+| `dashboard.api.get/post/put/del/request` | Gọi `/api/*` qua host (token gắn tự động) |
+| `dashboard.navigate(route, opts)` / `dashboard.open(...)` | Điều hướng route dashboard |
+| `dashboard.openModule({ module, screen?, view? })` | Mở chức năng của module khác; `view: 'workspace'` mở cạnh nhau trong Workspace |
+| `dashboard.events.emit(name, payload)` / `on(name, fn)` | Trao đổi giữa các module qua host EventBus |
+| `dashboard.storage.get/set/remove(key)` | Lưu trữ riêng, namespaced theo module |
+| `dashboard.toast(message, type)` | Thông báo trên dashboard |
+
+- Nhiều module cùng một màn hình: dùng `widgets` vào screen/region (`overview` có `main`/`side`) hoặc màn hình **Workspace** (`/dashboard/workspace?panels=screenA,screenB`).
+- API host: `GET /api/dashboard/registry`, `POST /api/dashboard/refresh`, `GET /api/dashboard/modules/{module}/asset/{file}` (chỉ phục vụ file script đã khai báo trong manifest).

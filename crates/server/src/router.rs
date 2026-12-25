@@ -39,6 +39,7 @@ pub struct AppState {
     pub lua_dispatcher: Option<LuaDispatcher>,
     pub context_store: Arc<FileContextStore>,
     pub active_theme: String,
+    pub dashboard_registry: Arc<crate::dashboard_registry::DashboardRegistry>,
 }
 
 #[derive(Serialize)]
@@ -98,6 +99,7 @@ pub struct Router {
     lua_dispatcher: Option<LuaDispatcher>,
     context_store: Arc<FileContextStore>,
     active_theme: String,
+    dashboard_registry: Arc<crate::dashboard_registry::DashboardRegistry>,
 }
 
 impl Router {
@@ -138,6 +140,9 @@ impl Router {
             cfg.active_theme.clone(),
         ));
         let active_theme = cfg.active_theme.clone();
+        let dashboard_registry = Arc::new(crate::dashboard_registry::DashboardRegistry::load(
+            cfg.lua_modules_dir.clone(),
+        ));
 
         Self {
             app,
@@ -169,6 +174,7 @@ impl Router {
             lua_dispatcher: None,
             context_store,
             active_theme,
+            dashboard_registry,
         }
     }
 
@@ -206,6 +212,7 @@ impl Router {
             lua_dispatcher: self.lua_dispatcher.clone(),
             context_store: self.context_store.clone(),
             active_theme: self.active_theme.clone(),
+            dashboard_registry: self.dashboard_registry.clone(),
         }
     }
 
@@ -278,6 +285,12 @@ impl Router {
                 .route("/api/extensions/eval", web::post().to(api_extensions_eval))
                 .route("/api/extensions/reload", web::post().to(api_extensions_reload))
                 .route("/api/extensions/oop", web::get().to(api_extensions_oop))
+                .route("/api/dashboard/registry", web::get().to(crate::dashboard::api_dashboard_registry))
+                .route("/api/dashboard/refresh", web::post().to(crate::dashboard::api_dashboard_refresh))
+                .route(
+                    "/api/dashboard/modules/{module}/asset/{file}",
+                    web::get().to(crate::dashboard::api_dashboard_asset),
+                )
                 .route("/api/extensions/hooks/{name}", web::post().to(api_extensions_run_hook))
                 .route("/api/contexts/{context_id}", web::get().to(get_context))
                 .route("/api/contexts/{context_id}", web::put().to(put_context))

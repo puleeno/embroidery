@@ -3,5 +3,44 @@
   "version": "0.1.0",
   "description": "Lua OOP demo module for product and post type registration",
   "entrypoint": "catalog.lua",
-  "capabilities": ["post_type", "product", "hooks"]
+  "capabilities": ["post_type", "product", "hooks"],
+  "dashboard": {
+    "menus": [
+      {
+        "id": "catalog",
+        "title": "Catalog",
+        "icon": "▦",
+        "route": "/catalog",
+        "permission": "dashboard:view",
+        "order": 40,
+        "section": "Modules"
+      }
+    ],
+    "screens": [
+      {
+        "id": "catalog.products",
+        "title": "Catalog products",
+        "route": "/catalog",
+        "icon": "▦",
+        "permission": "dashboard:view",
+        "description": "Browse products provided by the catalog module.",
+        "order": 40,
+        "script": "catalog.dashboard.js",
+        "entry": "catalog.products"
+      }
+    ],
+    "widgets": [
+      {
+        "id": "catalog.overview",
+        "title": "Catalog module",
+        "screen": "overview",
+        "region": "main",
+        "permission": "dashboard:view",
+        "description": "Catalog summary panel on the overview screen.",
+        "order": 10,
+        "script": "catalog.dashboard.js",
+        "entry": "catalog.overview"
+      }
+    ]
+  }
 }
