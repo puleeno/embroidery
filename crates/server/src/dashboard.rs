@@ -352,13 +352,19 @@ const DASHBOARD_HTML: &str = r##"<!DOCTYPE html>
       });
 
       registerScreen({
-        id: "users",
-        title: "Users & RBAC",
-        icon: "◎",
-        path: "/users",
-        permission: "users:manage",
-        render(el, ctx) {
-          el.innerHTML = `<div class="vibe-card"><h3>RBAC Permissions</h3><pre class="muted">${JSON.stringify(ctx.user.permissions, null, 2)}</pre></div>`;
+        id: "modules",
+        title: "Modules",
+        icon: " puzzle",
+        path: "/modules",
+        permission: "dashboard:view",
+        async render(el, ctx) {
+          el.innerHTML = `<div class="vibe-card"><p class="muted">Loading modules...</p></div>`;
+          try {
+            const summary = await ctx.api("/api/extensions/summary");
+            el.innerHTML = `<div class="vibe-card"><h3>Loaded Modules</h3><pre class="muted">${JSON.stringify(summary, null, 2)}</pre></div>`;
+          } catch (e) {
+            el.innerHTML = `<div class="vibe-card"><p class="vibe-error">${e.message}</p></div>`;
+          }
         },
       });
 

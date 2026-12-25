@@ -1,14 +1,18 @@
-# Embroidery Platform - Rust Backend CMS
+# Embroidery Platform - Headless CMS First
 
-A high-performance, modular content management system built in Rust with Lua scripting support and ecommerce capabilities.
+A high-performance, modular headless content management system built in Rust with Lua scripting support and ecommerce capabilities.
 
 ## Overview
 
-Embroidery is a backend-first CMS designed for performance and extensibility. It provides a complete content management foundation (posts, pages, media, users, comments, categories, tags) combined with a full ecommerce layer (products, variants, orders, carts, customers, payments, shipments, promotions, coupons, inventory, prices).
+Embroidery is a **headless CMS first** — all content, data, and functionality is exposed through a REST API. The frontend (dashboard, editor, themes) consumes the headless CMS API; nothing is coupled to a specific presentation layer.
+
+The system provides a complete content management foundation (posts, pages, media, users, comments, categories, tags) combined with a full ecommerce layer (products, variants, orders, carts, customers, payments, shipments, promotions, coupons, inventory, prices).
 
 The system uses a **module architecture** powered by LuaJIT, allowing developers to extend functionality through Lua modules that register post types, extensions, payment gateways, shipping providers, and tax calculators at runtime.
 
 ## Architecture
+
+**Headless CMS First** — The core is a pure API backend. All consumers (dashboard, editor, themes, external apps) interact exclusively through the REST API.
 
 ```
 embroidery/
@@ -17,11 +21,20 @@ embroidery/
 │   ├── db/            # Database abstraction (SQLite + PostgreSQL), migrations, seeders, schema builder
 │   ├── cms/           # Models, repositories, services for CMS + ecommerce
 │   ├── lua/           # LuaJIT runtime, OOP bootstrap, module system, hooks
-│   ├── server/        # Actix-web REST API router and middleware
+│   ├── server/        # Actix-web REST API (headless) + dashboard/editor shells
 │   └── embroidery/    # Binary entry point, wiring, startup
 ├── modules/           # Lua modules (catalog, payment, shipping, tax)
 └── Cargo.toml         # Workspace root
 ```
+
+### Consumer Layer (all API-driven)
+
+| Consumer | Description |
+|----------|-------------|
+| Dashboard SPA | `/dashboard` — JS SPA consuming `/api/*` endpoints |
+| Live Editor | `/editor` — Visual editor consuming `/api/*` endpoints |
+| Themes | SSR via Luma templates consuming CMS data |
+| External Apps | Any HTTP client consuming `/api/v1/*` |
 
 ### Workspace Crates
 

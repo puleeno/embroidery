@@ -20,6 +20,20 @@ pub struct AppState {
     pub tag_service: Arc<TagService>,
     pub comment_service: Arc<CommentService>,
     pub setting_service: Arc<SettingService>,
+    pub product_service: Arc<ProductService>,
+    pub variant_service: Arc<VariantService>,
+    pub order_service: Arc<OrderService>,
+    pub line_item_service: Arc<LineItemService>,
+    pub cart_service: Arc<CartService>,
+    pub cart_item_service: Arc<CartItemService>,
+    pub customer_service: Arc<CustomerService>,
+    pub address_service: Arc<AddressService>,
+    pub payment_service: Arc<PaymentService>,
+    pub shipment_service: Arc<ShipmentService>,
+    pub promotion_service: Arc<PromotionService>,
+    pub coupon_service: Arc<CouponService>,
+    pub inventory_service: Arc<InventoryService>,
+    pub price_service: Arc<PriceService>,
     pub theme_engine: Arc<ThemeEngine>,
     pub document_root: PathBuf,
     pub lua_dispatcher: Option<LuaDispatcher>,
@@ -65,6 +79,20 @@ pub struct Router {
     tag_service: Arc<TagService>,
     comment_service: Arc<CommentService>,
     setting_service: Arc<SettingService>,
+    product_service: Arc<ProductService>,
+    variant_service: Arc<VariantService>,
+    order_service: Arc<OrderService>,
+    line_item_service: Arc<LineItemService>,
+    cart_service: Arc<CartService>,
+    cart_item_service: Arc<CartItemService>,
+    customer_service: Arc<CustomerService>,
+    address_service: Arc<AddressService>,
+    payment_service: Arc<PaymentService>,
+    shipment_service: Arc<ShipmentService>,
+    promotion_service: Arc<PromotionService>,
+    coupon_service: Arc<CouponService>,
+    inventory_service: Arc<InventoryService>,
+    price_service: Arc<PriceService>,
     theme_engine: Arc<ThemeEngine>,
     document_root: PathBuf,
     lua_dispatcher: Option<LuaDispatcher>,
@@ -82,6 +110,20 @@ impl Router {
         let tag_service = Arc::new(TagService::new(db.clone()));
         let comment_service = Arc::new(CommentService::new(db.clone()));
         let setting_service = Arc::new(SettingService::new(db.clone()));
+        let product_service = Arc::new(ProductService::new(db.clone()));
+        let variant_service = Arc::new(VariantService::new(db.clone()));
+        let order_service = Arc::new(OrderService::new(db.clone()));
+        let line_item_service = Arc::new(LineItemService::new(db.clone()));
+        let cart_service = Arc::new(CartService::new(db.clone()));
+        let cart_item_service = Arc::new(CartItemService::new(db.clone()));
+        let customer_service = Arc::new(CustomerService::new(db.clone()));
+        let address_service = Arc::new(AddressService::new(db.clone()));
+        let payment_service = Arc::new(PaymentService::new(db.clone()));
+        let shipment_service = Arc::new(ShipmentService::new(db.clone()));
+        let promotion_service = Arc::new(PromotionService::new(db.clone()));
+        let coupon_service = Arc::new(CouponService::new(db.clone()));
+        let inventory_service = Arc::new(InventoryService::new(db.clone()));
+        let price_service = Arc::new(PriceService::new(db.clone()));
 
         let cfg = app.config();
         let theme_engine = Arc::new(ThemeEngine::new(
@@ -108,6 +150,20 @@ impl Router {
             tag_service,
             comment_service,
             setting_service,
+            product_service,
+            variant_service,
+            order_service,
+            line_item_service,
+            cart_service,
+            cart_item_service,
+            customer_service,
+            address_service,
+            payment_service,
+            shipment_service,
+            promotion_service,
+            coupon_service,
+            inventory_service,
+            price_service,
             theme_engine,
             document_root,
             lua_dispatcher: None,
@@ -131,6 +187,20 @@ impl Router {
             tag_service: self.tag_service.clone(),
             comment_service: self.comment_service.clone(),
             setting_service: self.setting_service.clone(),
+            product_service: self.product_service.clone(),
+            variant_service: self.variant_service.clone(),
+            order_service: self.order_service.clone(),
+            line_item_service: self.line_item_service.clone(),
+            cart_service: self.cart_service.clone(),
+            cart_item_service: self.cart_item_service.clone(),
+            customer_service: self.customer_service.clone(),
+            address_service: self.address_service.clone(),
+            payment_service: self.payment_service.clone(),
+            shipment_service: self.shipment_service.clone(),
+            promotion_service: self.promotion_service.clone(),
+            coupon_service: self.coupon_service.clone(),
+            inventory_service: self.inventory_service.clone(),
+            price_service: self.price_service.clone(),
             theme_engine: self.theme_engine.clone(),
             document_root: self.document_root.clone(),
             lua_dispatcher: self.lua_dispatcher.clone(),
@@ -193,8 +263,16 @@ impl Router {
                 .route("/api/v1/comments", web::get().to(list_comments))
                 .route("/api/v1/comments", web::post().to(create_comment))
                 .route("/api/v1/comments/{id}", web::get().to(get_comment))
-                .route("/api/v1/settings/{key}", web::get().to(get_setting))
-                .route("/api/v1/settings/{key}", web::post().to(set_setting))
+  .route("/api/v1/products", web::get().to(list_products))
+  .route("/api/v1/products", web::post().to(create_product))
+  .route("/api/v1/products/{id}", web::get().to(get_product))
+  .route("/api/v1/orders", web::get().to(list_orders))
+  .route("/api/v1/orders", web::post().to(create_order))
+  .route("/api/v1/orders/{id}", web::get().to(get_order))
+  .route("/api/v1/carts", web::post().to(create_cart))
+  .route("/api/v1/carts/{id}", web::get().to(get_cart))
+  .route("/api/v1/customers", web::post().to(create_customer))
+  .route("/api/v1/customers/{id}", web::get().to(get_customer))
                 .route("/api/extensions/summary", web::get().to(api_extensions_summary))
                 .route("/api/extensions/dispatch", web::post().to(api_extensions_dispatch))
                 .route("/api/extensions/eval", web::post().to(api_extensions_eval))
@@ -843,5 +921,113 @@ async fn set_setting(
     match svc.setting_service.set(&key, payload.into_inner()).await {
         Ok(()) => web::Json(ApiResponse::ok(())),
         Err(e) => web::Json(ApiResponse::<()>::err(e.to_string())),
+    }
+}
+
+async fn list_products(
+    svc: web::Data<AppState>,
+    query: web::Query<ListQuery>,
+) -> impl Responder {
+    let page = query.page.unwrap_or(1);
+    let per_page = query.per_page.unwrap_or(10);
+    match svc.product_service.list_products(page, per_page).await {
+        Ok(products) => web::Json(ApiResponse::ok(products)),
+        Err(e) => web::Json(ApiResponse::<Vec<embroidery_cms::models::Product>>::err(e.to_string())),
+    }
+}
+
+async fn create_product(
+    svc: web::Data<AppState>,
+    payload: web::Json<embroidery_cms::models::Product>,
+) -> impl Responder {
+    match svc.product_service.create_product(payload.into_inner()).await {
+        Ok(product) => web::Json(ApiResponse::ok(product)),
+        Err(e) => web::Json(ApiResponse::<embroidery_cms::models::Product>::err(e.to_string())),
+    }
+}
+
+async fn get_product(
+    svc: web::Data<AppState>,
+    id: web::Path<String>,
+) -> impl Responder {
+    match svc.product_service.get_product(&id).await {
+        Ok(Some(product)) => web::Json(ApiResponse::ok(product)),
+        Ok(None) => web::Json(ApiResponse::<embroidery_cms::models::Product>::err("Not found".into())),
+        Err(e) => web::Json(ApiResponse::<embroidery_cms::models::Product>::err(e.to_string())),
+    }
+}
+
+async fn list_orders(
+    svc: web::Data<AppState>,
+    query: web::Query<ListQuery>,
+) -> impl Responder {
+    let page = query.page.unwrap_or(1);
+    let per_page = query.per_page.unwrap_or(10);
+    match svc.order_service.list_orders(page, per_page).await {
+        Ok(orders) => web::Json(ApiResponse::ok(orders)),
+        Err(e) => web::Json(ApiResponse::<Vec<embroidery_cms::models::Order>>::err(e.to_string())),
+    }
+}
+
+async fn create_order(
+    svc: web::Data<AppState>,
+    payload: web::Json<embroidery_cms::models::Order>,
+) -> impl Responder {
+    match svc.order_service.create_order(payload.into_inner()).await {
+        Ok(order) => web::Json(ApiResponse::ok(order)),
+        Err(e) => web::Json(ApiResponse::<embroidery_cms::models::Order>::err(e.to_string())),
+    }
+}
+
+async fn get_order(
+    svc: web::Data<AppState>,
+    id: web::Path<String>,
+) -> impl Responder {
+    match svc.order_service.get_order(&id).await {
+        Ok(Some(order)) => web::Json(ApiResponse::ok(order)),
+        Ok(None) => web::Json(ApiResponse::<embroidery_cms::models::Order>::err("Not found".into())),
+        Err(e) => web::Json(ApiResponse::<embroidery_cms::models::Order>::err(e.to_string())),
+    }
+}
+
+async fn create_cart(
+    svc: web::Data<AppState>,
+    payload: web::Json<embroidery_cms::models::Cart>,
+) -> impl Responder {
+    match svc.cart_service.create_cart(payload.into_inner()).await {
+        Ok(cart) => web::Json(ApiResponse::ok(cart)),
+        Err(e) => web::Json(ApiResponse::<embroidery_cms::models::Cart>::err(e.to_string())),
+    }
+}
+
+async fn get_cart(
+    svc: web::Data<AppState>,
+    id: web::Path<String>,
+) -> impl Responder {
+    match svc.cart_service.get_cart(&id).await {
+        Ok(Some(cart)) => web::Json(ApiResponse::ok(cart)),
+        Ok(None) => web::Json(ApiResponse::<embroidery_cms::models::Cart>::err("Not found".into())),
+        Err(e) => web::Json(ApiResponse::<embroidery_cms::models::Cart>::err(e.to_string())),
+    }
+}
+
+async fn create_customer(
+    svc: web::Data<AppState>,
+    payload: web::Json<embroidery_cms::models::Customer>,
+) -> impl Responder {
+    match svc.customer_service.create_customer(payload.into_inner()).await {
+        Ok(customer) => web::Json(ApiResponse::ok(customer)),
+        Err(e) => web::Json(ApiResponse::<embroidery_cms::models::Customer>::err(e.to_string())),
+    }
+}
+
+async fn get_customer(
+    svc: web::Data<AppState>,
+    id: web::Path<String>,
+) -> impl Responder {
+    match svc.customer_service.get_customer(&id).await {
+        Ok(Some(customer)) => web::Json(ApiResponse::ok(customer)),
+        Ok(None) => web::Json(ApiResponse::<embroidery_cms::models::Customer>::err("Not found".into())),
+        Err(e) => web::Json(ApiResponse::<embroidery_cms::models::Customer>::err(e.to_string())),
     }
 }
