@@ -14,7 +14,7 @@ pub use extensions::{
     FieldDef, InvoiceProvider, LuaProviderDef, ModuleDef, PaymentGateway, PostTypeDef,
     ProductSearchIndexer, SharedExtensionRegistry, ShippingProvider, TaxCalculator, TaxDeclarationProvider,
 };
-pub use hooks::{FilterRegistry, HookRegistry};
+pub use hooks::{points, FilterRegistry, FilterWhen, HookContext, HookRegistry};
 pub use storage::{
     NoopSearchIndex, PrimaryStore, SearchDocument, SearchIndex, SearchSyncCommand, SearchSyncQueue,
     StorageDomain, StorageRouter,

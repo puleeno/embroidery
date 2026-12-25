@@ -861,6 +861,7 @@ function M.render(template, ctx)
   </main>
 %s
   <script src="/site-chrome.js" defer></script>
+  <script src="/widgets-frontend.js" defer></script>
   <script>document.addEventListener('DOMContentLoaded', function(){ if (window.EmbroiderySiteChrome) window.EmbroiderySiteChrome.initAll(document); });</script>
 </body>
 </html>]], escape_html(title), escape_html(ctx.theme or ACTIVE_THEME or "default"),

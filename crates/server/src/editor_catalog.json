@@ -1,0 +1,741 @@
+{
+  "categories": [
+    {
+      "name": "basic",
+      "title": "Basic",
+      "icon": "eicon-font"
+    },
+    {
+      "name": "general-elements",
+      "title": "General Elements",
+      "icon": "eicon-apps"
+    }
+  ],
+  "shapes": {
+    "mountains": {
+      "title": "Mountains",
+      "has_flip": true,
+      "has_negative": false
+    },
+    "drops": {
+      "title": "Drops",
+      "has_flip": true,
+      "has_negative": true
+    },
+    "clouds": {
+      "title": "Clouds",
+      "has_flip": true,
+      "has_negative": true
+    },
+    "zigzag": {
+      "title": "Zigzag",
+      "has_flip": false,
+      "has_negative": false
+    },
+    "pyramids": {
+      "title": "Pyramids",
+      "has_flip": true,
+      "has_negative": true
+    },
+    "triangle": {
+      "title": "Triangle",
+      "has_flip": false,
+      "has_negative": true
+    },
+    "triangle-asymmetrical": {
+      "title": "Triangle Asymmetrical",
+      "has_flip": true,
+      "has_negative": true
+    },
+    "tilt": {
+      "title": "Tilt",
+      "has_flip": true,
+      "has_negative": false
+    },
+    "opacity-tilt": {
+      "title": "Tilt Opacity",
+      "has_flip": true,
+      "has_negative": false
+    },
+    "opacity-fan": {
+      "title": "Fan Opacity",
+      "has_flip": false,
+      "has_negative": false
+    },
+    "curve": {
+      "title": "Curve",
+      "has_flip": false,
+      "has_negative": true
+    },
+    "curve-asymmetrical": {
+      "title": "Curve Asymmetrical",
+      "has_flip": true,
+      "has_negative": true
+    },
+    "waves": {
+      "title": "Waves",
+      "has_flip": true,
+      "has_negative": true
+    },
+    "wave-brush": {
+      "title": "Waves Brush",
+      "has_flip": true,
+      "has_negative": false
+    },
+    "waves-pattern": {
+      "title": "Waves Pattern",
+      "has_flip": true,
+      "has_negative": false
+    },
+    "arrow": {
+      "title": "Arrow",
+      "has_flip": false,
+      "has_negative": true
+    },
+    "split": {
+      "title": "Split",
+      "has_flip": false,
+      "has_negative": true
+    },
+    "book": {
+      "title": "Book",
+      "has_flip": false,
+      "has_negative": true
+    }
+  },
+  "presets": [
+    {
+      "structure": 10,
+      "cols": [
+        100
+      ]
+    },
+    {
+      "structure": 20,
+      "cols": [
+        50,
+        50
+      ]
+    },
+    {
+      "structure": 30,
+      "cols": [
+        33.33,
+        33.33,
+        33.33
+      ]
+    },
+    {
+      "structure": 40,
+      "cols": [
+        25,
+        25,
+        25,
+        25
+      ]
+    },
+    {
+      "structure": 21,
+      "cols": [
+        33.33,
+        66.66
+      ]
+    },
+    {
+      "structure": 22,
+      "cols": [
+        66.66,
+        33.33
+      ]
+    },
+    {
+      "structure": 31,
+      "cols": [
+        25,
+        25,
+        50
+      ]
+    },
+    {
+      "structure": 32,
+      "cols": [
+        50,
+        25,
+        25
+      ]
+    },
+    {
+      "structure": 33,
+      "cols": [
+        25,
+        50,
+        25
+      ]
+    },
+    {
+      "structure": 50,
+      "cols": [
+        20,
+        20,
+        20,
+        20,
+        20
+      ]
+    },
+    {
+      "structure": 60,
+      "cols": [
+        16.66,
+        16.66,
+        16.66,
+        16.66,
+        16.66,
+        16.66
+      ]
+    },
+    {
+      "structure": 34,
+      "cols": [
+        16.66,
+        66.66,
+        16.66
+      ]
+    }
+  ],
+  "widgets": [
+    {
+      "type": "heading",
+      "title": "Heading",
+      "icon": "eicon-type-tool",
+      "category": "basic",
+      "defaults": {
+        "title": "Add Your Heading Text Here",
+        "header_size": "h2",
+        "align": "left",
+        "title_color": "#495157",
+        "font_family": "Roboto",
+        "font_size": 32,
+        "font_weight": "600",
+        "link": ""
+      }
+    },
+    {
+      "type": "image",
+      "title": "Image",
+      "icon": "eicon-insert-image",
+      "category": "basic",
+      "defaults": {
+        "url": "/assets/images/placeholder.png",
+        "alt": "Embroidery Image",
+        "caption": "",
+        "align": "center",
+        "width": 100,
+        "border_radius": 0,
+        "link": ""
+      }
+    },
+    {
+      "type": "text-editor",
+      "title": "Text Editor",
+      "icon": "eicon-align-left",
+      "category": "basic",
+      "defaults": {
+        "text": "Click edit button to change this text. Embroidery is a lightweight, performance-first page builder designed for Core Web Vitals optimization.",
+        "align": "left",
+        "text_color": "#6d7882",
+        "font_size": 15,
+        "line_height": 1.65
+      }
+    },
+    {
+      "type": "video",
+      "title": "Video",
+      "icon": "eicon-youtube",
+      "category": "basic",
+      "defaults": {
+        "url": "https://www.youtube.com/embed/XHOmBV4js_E",
+        "aspect_ratio": "16/9",
+        "caption": ""
+      }
+    },
+    {
+      "type": "button",
+      "title": "Button",
+      "icon": "eicon-button",
+      "category": "basic",
+      "defaults": {
+        "text": "Click here",
+        "link": "#",
+        "align": "left",
+        "size": "md",
+        "background_color": "#39b54a",
+        "text_color": "#ffffff",
+        "border_radius": 3
+      }
+    },
+    {
+      "type": "divider",
+      "title": "Divider",
+      "icon": "eicon-divider",
+      "category": "basic",
+      "defaults": {
+        "style": "solid",
+        "weight": 1,
+        "color": "#d5dadf",
+        "width": 100,
+        "align": "center",
+        "gap": 15
+      }
+    },
+    {
+      "type": "spacer",
+      "title": "Spacer",
+      "icon": "eicon-spacer",
+      "category": "basic",
+      "defaults": {
+        "space": 50
+      }
+    },
+    {
+      "type": "google_maps",
+      "title": "Google Maps",
+      "icon": "eicon-google-maps",
+      "category": "basic",
+      "defaults": {
+        "address": "London Eye, London, United Kingdom",
+        "zoom": 12,
+        "height": 260
+      }
+    },
+    {
+      "type": "icon",
+      "title": "Icon",
+      "icon": "eicon-favorite",
+      "category": "basic",
+      "defaults": {
+        "icon": "fa fa-star",
+        "align": "center",
+        "size": 48,
+        "primary_color": "#B7084E",
+        "view": "default"
+      }
+    },
+    {
+      "type": "image-box",
+      "title": "Image Box",
+      "icon": "eicon-image-box",
+      "category": "general-elements",
+      "defaults": {
+        "image": "/assets/images/placeholder.png",
+        "title_text": "This is the heading",
+        "description_text": "Clean semantic HTML output with minimal footprint and optimized Core Web Vitals.",
+        "align": "center",
+        "title_color": "#495157",
+        "text_color": "#6d7882"
+      }
+    },
+    {
+      "type": "icon-box",
+      "title": "Icon Box",
+      "icon": "eicon-icon-box",
+      "category": "general-elements",
+      "defaults": {
+        "icon": "fa fa-bolt",
+        "title_text": "Performance First",
+        "description_text": "Built from the ground up for LCP < 2.5s, minimal CSS overhead, and zero bloat.",
+        "position": "top",
+        "align": "center",
+        "primary_color": "#B7084E",
+        "title_color": "#495157",
+        "text_color": "#6d7882"
+      }
+    },
+    {
+      "type": "image-gallery",
+      "title": "Image Gallery",
+      "icon": "eicon-gallery-grid",
+      "category": "general-elements",
+      "defaults": {
+        "columns": 3,
+        "gap": 10,
+        "images": [
+          "/assets/images/placeholder.png",
+          "/assets/images/placeholder.png",
+          "/assets/images/placeholder.png"
+        ]
+      }
+    },
+    {
+      "type": "image-carousel",
+      "title": "Image Carousel",
+      "icon": "eicon-slider-push",
+      "category": "general-elements",
+      "defaults": {
+        "slides": [
+          {
+            "image": "/assets/images/placeholder.png",
+            "caption": "Slide 1 — Fast Layouts"
+          },
+          {
+            "image": "/assets/images/placeholder.png",
+            "caption": "Slide 2 — Responsive Controls"
+          },
+          {
+            "image": "/assets/images/placeholder.png",
+            "caption": "Slide 3 — Clean HTML"
+          }
+        ],
+        "show_arrows": true,
+        "show_dots": true
+      }
+    },
+    {
+      "type": "banner-slider",
+      "title": "Banner Slider",
+      "icon": "eicon-slideshow",
+      "category": "general-elements",
+      "defaults": {
+        "preset": "ms-classic",
+        "display_mode": "fullwidth",
+        "slide_style": "overlay",
+        "transition": "ken-burns",
+        "transition_speed": 800,
+        "easing": "cubic-bezier(0.22, 1, 0.36, 1)",
+        "height": 480,
+        "border_radius": 0,
+        "gap": 14,
+        "slides_per_view": 2,
+        "skin": "dark",
+        "autoplay": true,
+        "autoplay_speed": 5500,
+        "pause_on_hover": true,
+        "loop": true,
+        "swipe": true,
+        "keyboard": true,
+        "show_arrows": true,
+        "arrow_style": "minimal",
+        "show_dots": true,
+        "pagination_style": "thumbnails",
+        "thumb_position": "below",
+        "timer_style": "circle",
+        "show_counter": true,
+        "show_progress_bar": false,
+        "slides": [
+          {
+            "id": "sl_1",
+            "badge": "Architecture",
+            "title": "Spaces Shaped by Natural Light",
+            "subtitle": "Full-bleed photography with balanced dark scrims, hairline navigation, and layered editorial typography inspired by Master Slider.",
+            "cta_text": "Explore Projects",
+            "cta_link": "#features",
+            "secondary_text": "Studio Info",
+            "secondary_link": "#",
+            "bg_type": "image",
+            "bg_color": "#1c1d21",
+            "bg_gradient": "",
+            "bg_image": "/assets/images/ms-architecture.jpg",
+            "overlay_color": "rgba(14, 16, 20, 0.34)",
+            "text_color": "#ffffff",
+            "accent_color": "#B7084E",
+            "align": "left",
+            "vertical_align": "center",
+            "content_animation": "fadeUp"
+          },
+          {
+            "id": "sl_2",
+            "badge": "Creative Process",
+            "title": "Crafted Tools for Modern Studios",
+            "subtitle": "Switch seamlessly between classic hairline arrows, ring autoplay timer, bottom caption bars, and pointer thumbnail strips.",
+            "cta_text": "View Process",
+            "cta_link": "#",
+            "secondary_text": "",
+            "secondary_link": "",
+            "bg_type": "image",
+            "bg_color": "#1c1d21",
+            "bg_gradient": "",
+            "bg_image": "/assets/images/ms-workspace.jpg",
+            "overlay_color": "rgba(14, 16, 20, 0.36)",
+            "text_color": "#ffffff",
+            "accent_color": "#B7084E",
+            "align": "left",
+            "vertical_align": "center",
+            "content_animation": "fadeLeft"
+          },
+          {
+            "id": "sl_3",
+            "badge": "Collection 2026",
+            "title": "Timeless Material & Form",
+            "subtitle": "Solid matte backgrounds and sharp photography keep focus on your products without distracting neon gradients.",
+            "cta_text": "Shop Lookbook",
+            "cta_link": "#",
+            "secondary_text": "Details",
+            "secondary_link": "#",
+            "bg_type": "image",
+            "bg_color": "#1c1d21",
+            "bg_gradient": "",
+            "bg_image": "/assets/images/ms-product-studio.jpg",
+            "overlay_color": "rgba(14, 16, 20, 0.24)",
+            "text_color": "#ffffff",
+            "accent_color": "#c29b61",
+            "align": "right",
+            "vertical_align": "center",
+            "content_animation": "zoomIn"
+          },
+          {
+            "id": "sl_4",
+            "badge": "Journal",
+            "title": "Across High Alpine Horizons",
+            "subtitle": "Pair Ken Burns cinema motion, crossfade, or parallax transitions with a decoupled frontend runtime built for speed.",
+            "cta_text": "Read Story",
+            "cta_link": "#",
+            "secondary_text": "",
+            "secondary_link": "",
+            "bg_type": "image",
+            "bg_color": "#1c1d21",
+            "bg_gradient": "",
+            "bg_image": "/assets/images/ms-mountain-horizon.jpg",
+            "overlay_color": "rgba(14, 16, 20, 0.30)",
+            "text_color": "#ffffff",
+            "accent_color": "#B7084E",
+            "align": "center",
+            "vertical_align": "center",
+            "content_animation": "fadeUp"
+          }
+        ]
+      }
+    },
+    {
+      "type": "icon-list",
+      "title": "Icon List",
+      "icon": "eicon-bullet-list",
+      "category": "general-elements",
+      "defaults": {
+        "items": [
+          {
+            "text": "Lightweight footprint under 2MB",
+            "icon": "fa fa-check"
+          },
+          {
+            "text": "Core Web Vitals optimized",
+            "icon": "fa fa-check"
+          },
+          {
+            "text": "Mobile-first responsive design",
+            "icon": "fa fa-check"
+          }
+        ],
+        "icon_color": "#39b54a",
+        "text_color": "#55595c",
+        "space_between": 10
+      }
+    },
+    {
+      "type": "counter",
+      "title": "Counter",
+      "icon": "eicon-counter",
+      "category": "general-elements",
+      "defaults": {
+        "starting_number": 0,
+        "ending_number": 98,
+        "prefix": "",
+        "suffix": "+",
+        "title": "Lighthouse Score",
+        "number_color": "#B7084E",
+        "title_color": "#55595c"
+      }
+    },
+    {
+      "type": "progress",
+      "title": "Progress Bar",
+      "icon": "eicon-skill-bar",
+      "category": "general-elements",
+      "defaults": {
+        "title": "Performance Optimization",
+        "inner_text": "Core Web Vitals",
+        "percent": 92,
+        "bar_color": "#39b54a",
+        "bar_bg_color": "#eceeef"
+      }
+    },
+    {
+      "type": "testimonial",
+      "title": "Testimonial",
+      "icon": "eicon-testimonial",
+      "category": "general-elements",
+      "defaults": {
+        "content": "Embroidery cut our page load time in half while keeping live drag-and-drop editing effortless.",
+        "name": "Jordan Lee",
+        "job": "Lead Engineer",
+        "image": "/assets/images/placeholder.png",
+        "align": "center"
+      }
+    },
+    {
+      "type": "tabs",
+      "title": "Tabs",
+      "icon": "eicon-tabs",
+      "category": "general-elements",
+      "defaults": {
+        "tabs": [
+          {
+            "tab_title": "Performance",
+            "tab_content": "Zero unnecessary JS overhead. CSS-first transitions and native flexbox layout."
+          },
+          {
+            "tab_title": "Responsive",
+            "tab_content": "Preview Desktop, Tablet (768px), and Mobile (360px) directly inside the canvas."
+          }
+        ],
+        "accent_color": "#B7084E"
+      }
+    },
+    {
+      "type": "accordion",
+      "title": "Accordion",
+      "icon": "eicon-accordion",
+      "category": "general-elements",
+      "defaults": {
+        "items": [
+          {
+            "title": "Why choose Embroidery?",
+            "content": "Lightweight architecture, clean semantic HTML, and instant live editing."
+          },
+          {
+            "title": "Does it support shape dividers?",
+            "content": "Yes — 18 SVG shape dividers from assets/shapes/ are built in."
+          }
+        ],
+        "accent_color": "#495157"
+      }
+    },
+    {
+      "type": "toggle",
+      "title": "Toggle",
+      "icon": "eicon-toggle",
+      "category": "general-elements",
+      "defaults": {
+        "items": [
+          {
+            "title": "Toggle Item #1",
+            "content": "Click the title to expand or collapse this panel independently."
+          },
+          {
+            "title": "Toggle Item #2",
+            "content": "Smooth CSS expand/collapse with accessible ARIA states."
+          }
+        ],
+        "accent_color": "#495157"
+      }
+    },
+    {
+      "type": "social-icons",
+      "title": "Social Icons",
+      "icon": "eicon-social-icons",
+      "category": "general-elements",
+      "defaults": {
+        "align": "center",
+        "shape": "rounded",
+        "size": 18,
+        "items": [
+          {
+            "network": "facebook",
+            "icon": "fa fa-facebook",
+            "color": "#3b5998",
+            "url": "#"
+          },
+          {
+            "network": "twitter",
+            "icon": "fa fa-twitter",
+            "color": "#1da1f2",
+            "url": "#"
+          },
+          {
+            "network": "github",
+            "icon": "fa fa-github",
+            "color": "#333333",
+            "url": "#"
+          },
+          {
+            "network": "linkedin",
+            "icon": "fa fa-linkedin",
+            "color": "#0077b5",
+            "url": "#"
+          }
+        ]
+      }
+    },
+    {
+      "type": "alert",
+      "title": "Alert",
+      "icon": "eicon-alert",
+      "category": "general-elements",
+      "defaults": {
+        "alert_type": "info",
+        "alert_title": "This is an Alert",
+        "alert_description": "Lightweight notice block supporting Info, Success, Warning, and Danger variants.",
+        "show_dismiss": true
+      }
+    },
+    {
+      "type": "audio",
+      "title": "SoundCloud",
+      "icon": "eicon-headphones",
+      "category": "general-elements",
+      "defaults": {
+        "title": "Featured Audio Track",
+        "url": "https://soundcloud.com/shchxango/chopin-nocturne-op-9-no-2",
+        "visual": false
+      }
+    },
+    {
+      "type": "html",
+      "title": "HTML",
+      "icon": "eicon-coding",
+      "category": "general-elements",
+      "defaults": {
+        "html": "<div style=\"padding:14px;border:1px dashed #c2cbd2;border-radius:3px;color:#55595c;font-family:sans-serif;font-size:14px;\">Custom HTML snippet rendered inside a sandboxed preview frame.</div>"
+      }
+    },
+    {
+      "type": "menu-anchor",
+      "title": "Menu Anchor",
+      "icon": "eicon-anchor",
+      "category": "general-elements",
+      "defaults": {
+        "anchor": "section-anchor"
+      }
+    },
+    {
+      "type": "shortcode",
+      "title": "Shortcode",
+      "icon": "eicon-shortcode",
+      "category": "general-elements",
+      "defaults": {
+        "shortcode": "[embroidery_template id=\"hero\"]"
+      }
+    }
+  ],
+  "fonts": [
+    "Roboto",
+    "Roboto Slab",
+    "Open Sans",
+    "Lato",
+    "Montserrat",
+    "Merriweather",
+    "Playfair Display",
+    "Georgia",
+    "Arial",
+    "Courier New"
+  ],
+  "animations": [
+    "none",
+    "fadeIn",
+    "fadeInUp",
+    "fadeInDown",
+    "fadeInLeft",
+    "fadeInRight",
+    "zoomIn",
+    "bounceIn",
+    "slideInUp"
+  ]
+}

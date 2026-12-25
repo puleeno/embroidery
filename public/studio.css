@@ -2402,3 +2402,34 @@ body.emb-resizing-cols {
 
 
 
+
+/* Context bar: shows which context is being edited */
+.emb-panel-context-bar{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  padding:6px 10px;
+  background:#1f2a33;
+  border-top:1px solid rgba(255,255,255,0.08);
+  border-bottom:1px solid #0f161b;
+  color:#d7dde2;
+  font-size:11px;
+  line-height:1.2;
+}
+.emb-panel-context-label{
+  color:#9aa6b1;
+  white-space:nowrap;
+}
+.emb-panel-context-value{
+  color:#fff;
+  background:#0f6f61;
+  padding:2px 8px;
+  border-radius:10px;
+  font-size:11px;
+  font-weight:600;
+  max-width:170px;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.emb-panel-context-value.empty{ background:#6d7882; }

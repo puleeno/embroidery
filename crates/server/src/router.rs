@@ -1,5 +1,6 @@
 use embroidery_core::app::App;
 use embroidery_core::error::AppError;
+use embroidery_core::hooks::FilterRegistry;
 use embroidery_cms::services::*;
 use embroidery_db::connection::Database;
 use embroidery_lua::{LuaDispatcher, ThemeEngine};
@@ -8,7 +9,7 @@ use actix_web::{web, App as ActixApp, HttpResponse, HttpServer, Responder};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::Arc;
-use tracing::info;
+use tracing::{info, warn};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -40,6 +41,8 @@ pub struct AppState {
     pub context_store: Arc<FileContextStore>,
     pub active_theme: String,
     pub dashboard_registry: Arc<crate::dashboard_registry::DashboardRegistry>,
+    pub filters: Arc<FilterRegistry>,
+    pub app: Arc<App>,
 }
 
 #[derive(Serialize)]
@@ -100,6 +103,7 @@ pub struct Router {
     context_store: Arc<FileContextStore>,
     active_theme: String,
     dashboard_registry: Arc<crate::dashboard_registry::DashboardRegistry>,
+    filters: Arc<FilterRegistry>,
 }
 
 impl Router {
@@ -175,11 +179,17 @@ impl Router {
             context_store,
             active_theme,
             dashboard_registry,
+            filters: Arc::new(FilterRegistry::new()),
         }
     }
 
     pub fn with_lua_dispatcher(mut self, dispatcher: LuaDispatcher) -> Self {
         self.lua_dispatcher = Some(dispatcher);
+        self
+    }
+
+    pub fn with_filters(mut self, filters: Arc<FilterRegistry>) -> Self {
+        self.filters = filters;
         self
     }
 
@@ -213,6 +223,8 @@ impl Router {
             context_store: self.context_store.clone(),
             active_theme: self.active_theme.clone(),
             dashboard_registry: self.dashboard_registry.clone(),
+            filters: self.filters.clone(),
+            app: self.app.clone(),
         }
     }
 
@@ -220,27 +232,68 @@ impl Router {
         let host = self.app.config().host.clone();
         let port = self.app.config().port;
         let paseto_auth = Arc::new(crate::auth::PasetoAuth::new_from_env());
+        let uploads_dir = crate::editor_store::uploads_dir(&self.document_root);
+        let _ = std::fs::create_dir_all(&uploads_dir);
         info!("Starting HTTP server on {}:{}", host, port);
 
         HttpServer::new(move || {
             let state = self.state();
+            let mw_state = state.clone();
             ActixApp::new()
                 .wrap(crate::middleware::logger_middleware())
+                .wrap(actix_web::middleware::from_fn(move |req, next| {
+                    let mw_state = mw_state.clone();
+                    async move {
+                        crate::document_filters::response_headers_middleware(
+                            req, next, mw_state,
+                        )
+                        .await
+                    }
+                }))
                 .app_data(web::Data::new(state))
                 .app_data(web::Data::new(paseto_auth.clone()))
                 .route("/", web::get().to(render_home))
                 .route("/editor", web::get().to(render_editor))
+                .route("/editor/{context_id}", web::get().to(render_editor))
                 .route("/dashboard", web::get().to(crate::dashboard::render_dashboard))
                 .route("/dashboard/{tail:.*}", web::get().to(crate::dashboard::render_dashboard))
                 .route("/api/auth/login", web::post().to(crate::auth::login))
                 .route("/api/auth/me", web::get().to(crate::auth::me))
                 .route("/health", web::get().to(health))
                 .route("/api/config", web::get().to(api_config))
-                .route("/api/templates", web::get().to(api_templates))
-                .route("/api/pages", web::get().to(list_pages))
-                .route("/api/pages/{slug}", web::get().to(get_page_by_slug))
-                .route("/api/pages/{slug}/revisions", web::get().to(get_page_revisions))
-                .route("/api/media", web::get().to(list_media))
+                // Editor (page builder) API: raw JSON shapes backed by data/store.json.
+                .route("/api/pages", web::get().to(crate::editor_store::list_pages))
+                .route("/api/pages", web::post().to(crate::editor_store::create_page))
+                .route("/api/pages/{id}", web::get().to(crate::editor_store::get_page))
+                .route("/api/pages/{id}", web::put().to(crate::editor_store::update_page))
+                .route("/api/pages/{id}", web::delete().to(crate::editor_store::delete_page))
+                .route(
+                    "/api/pages/{id}/revisions",
+                    web::get().to(crate::editor_store::list_revisions),
+                )
+                .route(
+                    "/api/pages/{id}/revisions/{rev_id}/restore",
+                    web::post().to(crate::editor_store::restore_revision),
+                )
+                .route("/api/templates", web::get().to(crate::editor_store::list_templates))
+                .route("/api/templates", web::post().to(crate::editor_store::create_template))
+                .route(
+                    "/api/templates/import",
+                    web::post().to(crate::editor_store::import_template),
+                )
+                .route(
+                    "/api/templates/{id}",
+                    web::delete().to(crate::editor_store::delete_template),
+                )
+                .route("/api/schemes", web::get().to(crate::editor_store::get_schemes))
+                .route("/api/schemes", web::put().to(crate::editor_store::put_schemes))
+                .route("/api/site-chrome", web::get().to(crate::editor_store::get_site_chrome))
+                .route("/api/site-chrome", web::put().to(crate::editor_store::put_site_chrome))
+                .route("/api/media", web::get().to(crate::editor_store::list_media))
+                .route("/api/media", web::post().to(crate::editor_store::upload_media))
+                .route("/api/media/{id}", web::delete().to(crate::editor_store::delete_media))
+                .route("/api/shapes/{name}", web::get().to(crate::editor_store::get_shape))
+                .route("/preview/{id}", web::get().to(crate::editor_store::render_preview))
                 .route("/api/v1/posts", web::get().to(list_posts))
                 .route("/api/v1/posts", web::post().to(create_post))
                 .route("/api/v1/posts/{id}", web::get().to(get_post))
@@ -258,8 +311,9 @@ impl Router {
                 .route("/api/v1/users/{id}", web::put().to(update_user))
                 .route("/api/v1/users/{id}", web::delete().to(delete_user))
                 .route("/api/v1/media", web::get().to(list_media))
-                .route("/api/v1/media", web::post().to(create_media))
-                .route("/api/v1/media/{id}", web::get().to(get_media))
+  .route("/api/v1/media", web::post().to(create_media))
+  .route("/api/v1/media/upload", web::post().to(upload_media))
+  .route("/api/v1/media/{id}", web::get().to(get_media))
                 .route("/api/v1/media/{id}", web::delete().to(delete_media))
                 .route("/api/v1/categories", web::get().to(list_categories))
                 .route("/api/v1/categories", web::post().to(create_category))
@@ -295,6 +349,7 @@ impl Router {
                 .route("/api/contexts/{context_id}", web::get().to(get_context))
                 .route("/api/contexts/{context_id}", web::put().to(put_context))
                 .route("/api/contexts/{context_id}/reset", web::post().to(reset_context))
+                .service(actix_files::Files::new("/uploads", uploads_dir.clone()))
                 .service(actix_files::Files::new("/assets", "assets"))
                 .service(actix_files::Files::new("/themes", self.app.config().themes_dir.clone()))
                 .service(actix_files::Files::new("/themes", self.app.config().themes_dir.clone()))
@@ -330,9 +385,19 @@ async fn render_home(state: web::Data<AppState>) -> impl Responder {
         "override_exists": resolved.override_exists,
     });
     match state.theme_engine.render("index", &ctx) {
-        Ok(html) => HttpResponse::Ok()
-            .content_type("text/html; charset=utf-8")
-            .body(html),
+        Ok(html) => {
+            let hook_ctx = embroidery_core::hooks::HookContext {
+                path: "/".to_string(),
+                method: "GET".to_string(),
+                content_type: Some("text/html".to_string()),
+                status: Some(200),
+            };
+            let html =
+                crate::document_filters::apply_document_filters(&state, html, &hook_ctx).await;
+            HttpResponse::Ok()
+                .content_type("text/html; charset=utf-8")
+                .body(html)
+        }
         Err(e) => HttpResponse::InternalServerError().body(format!("SSR Error: {}", e)),
     }
 }
@@ -347,19 +412,9 @@ async fn render_editor(state: web::Data<AppState>) -> impl Responder {
     }
 }
 
-async fn api_config() -> impl Responder {
-    web::Json(ApiResponse::ok(serde_json::json!({
-        "app": "embroidery",
-        "version": "0.1.0"
-    })))
-}
-
-async fn api_templates() -> impl Responder {
-    web::Json(ApiResponse::ok(serde_json::json!([])))
-}
-
-async fn get_page_revisions() -> impl Responder {
-    web::Json(ApiResponse::ok(serde_json::json!([])))
+async fn api_config(state: web::Data<AppState>) -> impl Responder {
+    // The editor expects the raw config payload (no ApiResponse envelope).
+    web::Json(crate::editor_config::build_config(&state.document_root))
 }
 
 async fn health() -> impl Responder {
@@ -385,20 +440,21 @@ async fn get_context(
     state: web::Data<AppState>,
     path: web::Path<String>,
     query: web::Query<ContextQuery>,
-) -> impl Responder {
+) -> HttpResponse {
     let context_id = path.into_inner();
     let theme = query.theme.as_deref();
     match state.context_store.resolve(theme, &context_id) {
-        Ok(resolved) => web::Json(ApiResponse::ok(serde_json::json!({
-            "id": resolved.context_id,
-            "theme": resolved.theme,
-            "context": resolved.merged,
-            "default_exists": resolved.default_exists,
-            "override_exists": resolved.override_exists,
-            "default_path": resolved.default_path,
-            "override_path": resolved.override_path,
-        }))),
-        Err(e) => web::Json(ApiResponse::<serde_json::Value>::err(e.to_string())),
+        Ok(resolved) => {
+            // The editor reads the context payload itself (no ApiResponse envelope).
+            let payload = if !resolved.default_exists && !resolved.override_exists {
+                crate::editor_store::find_page(&state.document_root, &resolved.context_id)
+                    .unwrap_or(resolved.merged)
+            } else {
+                resolved.merged
+            };
+            HttpResponse::Ok().json(payload)
+        }
+        Err(e) => HttpResponse::BadRequest().json(serde_json::json!({ "error": e.to_string() })),
     }
 }
 
@@ -407,25 +463,18 @@ async fn put_context(
     path: web::Path<String>,
     query: web::Query<ContextQuery>,
     body: web::Json<serde_json::Value>,
-) -> impl Responder {
+) -> HttpResponse {
     let context_id = path.into_inner();
     let theme = query.theme.as_deref();
-    match state.context_store.save_override(theme, &context_id, body.into_inner()) {
-        Ok(saved_path) => {
-            let resolved = state.context_store.resolve(theme, &context_id);
-            match resolved {
-                Ok(r) => web::Json(ApiResponse::ok(serde_json::json!({
-                    "id": r.context_id,
-                    "theme": r.theme,
-                    "saved_path": saved_path,
-                    "context": r.merged,
-                    "default_exists": r.default_exists,
-                    "override_exists": r.override_exists,
-                }))),
-                Err(e) => web::Json(ApiResponse::<serde_json::Value>::err(e.to_string())),
-            }
-        }
-        Err(e) => web::Json(ApiResponse::<serde_json::Value>::err(e.to_string())),
+    if let Err(e) = state
+        .context_store
+        .save_override(theme, &context_id, body.into_inner())
+    {
+        return HttpResponse::BadRequest().json(serde_json::json!({ "error": e.to_string() }));
+    }
+    match state.context_store.resolve(theme, &context_id) {
+        Ok(resolved) => HttpResponse::Ok().json(resolved.merged),
+        Err(e) => HttpResponse::BadRequest().json(serde_json::json!({ "error": e.to_string() })),
     }
 }
 
@@ -433,25 +482,15 @@ async fn reset_context(
     state: web::Data<AppState>,
     path: web::Path<String>,
     query: web::Query<ContextQuery>,
-) -> impl Responder {
+) -> HttpResponse {
     let context_id = path.into_inner();
     let theme = query.theme.as_deref();
-    match state.context_store.delete_override(theme, &context_id) {
-        Ok(removed) => {
-            let resolved = state.context_store.resolve(theme, &context_id);
-            match resolved {
-                Ok(r) => web::Json(ApiResponse::ok(serde_json::json!({
-                    "id": r.context_id,
-                    "theme": r.theme,
-                    "removed_override": removed,
-                    "context": r.merged,
-                    "default_exists": r.default_exists,
-                    "override_exists": r.override_exists,
-                }))),
-                Err(e) => web::Json(ApiResponse::<serde_json::Value>::err(e.to_string())),
-            }
-        }
-        Err(e) => web::Json(ApiResponse::<serde_json::Value>::err(e.to_string())),
+    if let Err(e) = state.context_store.delete_override(theme, &context_id) {
+        return HttpResponse::BadRequest().json(serde_json::json!({ "error": e.to_string() }));
+    }
+    match state.context_store.resolve(theme, &context_id) {
+        Ok(resolved) => HttpResponse::Ok().json(resolved.merged),
+        Err(e) => HttpResponse::BadRequest().json(serde_json::json!({ "error": e.to_string() })),
     }
 }
 
@@ -568,7 +607,13 @@ async fn api_extensions_reload(state: web::Data<AppState>) -> impl Responder {
         return dispatcher_unavailable();
     };
     match dispatcher.reload().await {
-        Ok(result) => HttpResponse::Ok().json(ApiResponse::ok(result)),
+        Ok(result) => {
+            // Keep dashboard module contributions in sync with Lua modules on disk.
+            if let Err(e) = state.dashboard_registry.reload() {
+                warn!("Dashboard registry reload failed: {}", e);
+            }
+            HttpResponse::Ok().json(ApiResponse::ok(result))
+        }
         Err(e) => dispatcher_error(e),
     }
 }
@@ -790,6 +835,46 @@ async fn create_media(
     payload: web::Json<embroidery_cms::models::Media>,
 ) -> impl Responder {
     match svc.media_service.create_media(payload.into_inner()).await {
+        Ok(m) => web::Json(ApiResponse::ok(m)),
+        Err(e) => web::Json(ApiResponse::<embroidery_cms::models::Media>::err(e.to_string())),
+    }
+}
+
+#[derive(Deserialize)]
+struct UploadMediaBody {
+    filename: String,
+    mime_type: String,
+    data: String, // base64-encoded
+}
+
+async fn upload_media(
+    svc: web::Data<AppState>,
+    body: web::Json<UploadMediaBody>,
+) -> impl Responder {
+    use base64::Engine;
+    let decoded = match base64::engine::general_purpose::STANDARD.decode(&body.data) {
+        Ok(d) => d,
+        Err(e) => return web::Json(ApiResponse::<embroidery_cms::models::Media>::err(format!("Invalid base64: {}", e))),
+    };
+
+    let uploads_dir = std::path::Path::new("uploads");
+    let _ = std::fs::create_dir_all(uploads_dir);
+    let file_path = uploads_dir.join(&body.filename);
+    if let Err(e) = std::fs::write(&file_path, &decoded) {
+        return web::Json(ApiResponse::<embroidery_cms::models::Media>::err(format!("Failed to write file: {}", e)));
+    }
+
+    let media = embroidery_cms::models::Media::new(
+        body.filename.clone(),
+        body.filename.clone(),
+        body.mime_type.clone(),
+        decoded.len() as i64,
+        format!("/uploads/{}", body.filename),
+        file_path.to_string_lossy().to_string(),
+        None,
+    );
+
+    match svc.media_service.create_media(media).await {
         Ok(m) => web::Json(ApiResponse::ok(m)),
         Err(e) => web::Json(ApiResponse::<embroidery_cms::models::Media>::err(e.to_string())),
     }

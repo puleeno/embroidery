@@ -28,4 +28,4 @@ dashmap = "5"
 sqlx = { version = "0.7", features = ["runtime-tokio-rustls", "postgres", "sqlite", "migrate", "macros"] }
 mlua = { version = "0.8", features = ["luajit", "serialize"] }
 actix-web = "4"
-actix-rt = "2"
+base64 = "0.22"

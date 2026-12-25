@@ -2,6 +2,9 @@ pub mod auth;
 pub mod context_store;
 pub mod dashboard;
 pub mod dashboard_registry;
+pub mod document_filters;
+pub mod editor_config;
+pub mod editor_store;
 pub mod middleware;
 pub mod router;
 

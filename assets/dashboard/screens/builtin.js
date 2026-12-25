@@ -47,9 +47,9 @@ async function renderOverview(container, ctx) {
   `;
 
   const requests = [
-    ['pages', '/api/pages', countOf],
+    ['pages', '/api/v1/pages', countOf],
     ['posts', '/api/v1/posts', countOf],
-    ['media', '/api/media', countOf],
+    ['media', '/api/v1/media', countOf],
     ['products', '/api/v1/products', countOf],
     ['orders', '/api/v1/orders', countOf],
     [
@@ -178,44 +178,60 @@ async function renderModules(container, ctx) {
   const draw = async () => {
     container.innerHTML = '<div class="vibe-card"><p class="muted">Loading modules...</p></div>';
     let summary = {};
+    let oop = { classes: [], instances: [] };
     try {
-      summary = await ctx.api.get('/api/extensions/summary');
+      const results = await Promise.allSettled([
+        ctx.api.get('/api/extensions/summary'),
+        ctx.api.get('/api/extensions/oop'),
+      ]);
+      if (results[0].status === 'fulfilled') summary = results[0].value;
+      else summary = { error: results[0].reason.message };
+      if (results[1].status === 'fulfilled') oop = results[1].value || oop;
     } catch (error) {
       summary = { error: error.message };
     }
     const snapshot = ctx.app.registry.snapshot || { modules: [], menus: [], screens: [], widgets: [] };
     const modules = snapshot.modules || [];
+    const loaded = summary.modules || [];
+    const instances = oop.instances || [];
+    const classes = oop.classes || [];
+    const selected = ctx.query.module || '';
 
-    const rows = modules
-      .map((module) => {
-        const screens = (module.screens || []).map((screen) => screen.id).join(', ') || '—';
-        const widgets = (module.widgets || []).map((widget) => widget.id).join(', ') || '—';
+    const rows = loaded
+      .map((m) => {
+        const manifest = modules.find((x) => x.module === m.id);
+        const own = instances.filter((i) => i.module_id === m.id || (i.key || '').startsWith(m.id + ':'));
+        const caps = (m.capabilities || []).join(', ') || '—';
+        const style = selected && selected === m.id ? ' style="background:#fff8e6"' : '';
         return (
-          '<tr>' +
-          `<td><strong>${escapeHtml(module.module)}</strong></td>` +
-          `<td>${escapeHtml(module.version || '—')}</td>` +
-          `<td>${escapeHtml(module.description || '—')}</td>` +
-          `<td>${(module.scripts || []).length}</td>` +
-          `<td>${(module.menus || []).length}</td>` +
-          `<td>${escapeHtml(screens)}</td>` +
-          `<td>${escapeHtml(widgets)}</td>` +
+          `<tr${style}>` +
+          `<td><strong>${escapeHtml(m.id)}</strong>${selected === m.id ? ' <span class="muted">(selected)</span>' : ''}</td>` +
+          `<td>${escapeHtml(m.version || manifest?.version || '0.1.0')}</td>` +
+          `<td>${escapeHtml(m.description || manifest?.description || '—')}</td>` +
+          `<td>${escapeHtml(caps)}</td>` +
+          `<td>${own.length}</td>` +
+          `<td>${(manifest?.screens || []).map((s) => s.id).join(', ') || '—'}</td>` +
           '</tr>'
         );
       })
       .join('');
 
+    const instanceRows = instances
+      .map((i) => `<tr><td>${escapeHtml(i.module_id || '—')}</td><td>${escapeHtml(i.class || '')}</td><td>${escapeHtml(i.id || '')}</td><td>${escapeHtml(i.name || '—')}</td><td>${i.aliases || 1}</td></tr>`)
+      .join('');
+
     container.innerHTML = `
       <div class="vibe-grid">
-        ${statCard('Modules', 'modules')}
-        ${statCard('Screens', 'screens')}
-        ${statCard('Menu items', 'menus')}
-        ${statCard('Widgets', 'widgets')}
+        ${statCard('Lua modules', 'lua_modules')}
+        ${statCard('OOP classes', 'classes')}
+        ${statCard('OOP instances', 'instances')}
+        ${statCard('Dashboard screens', 'screens')}
       </div>
       <div class="vibe-card">
         <div class="vibe-toolbar">
           <div>
-            <h3 style="margin:0">Module registry</h3>
-            <p class="muted" style="margin:4px 0 0">Dashboard contributions declared in module manifests.</p>
+            <h3 style="margin:0">Loaded Lua modules</h3>
+            <p class="muted" style="margin:4px 0 0">Modules loaded by the Lua runtime and their registered OOP instances.</p>
           </div>
           <div class="vibe-toolbar-actions">
             <button class="vibe-btn" data-refresh-registry>Refresh registry</button>
@@ -223,8 +239,32 @@ async function renderModules(container, ctx) {
           </div>
         </div>
         ${
+          loaded.length
+            ? `<div class="vibe-table-wrap"><table class="vibe-table"><thead><tr><th>Module</th><th>Version</th><th>Description</th><th>Capabilities</th><th>Instances</th><th>Screens</th></tr></thead><tbody>${rows}</tbody></table></div>`
+            : '<div class="vibe-slot-empty">No Lua modules loaded. Check LUA_MODULES_DIR and call POST /api/extensions/reload.</div>'
+        }
+      </div>
+      <div class="vibe-card">
+        <h3>Registered OOP instances (${instances.length})</h3>
+        ${
+          instanceRows
+            ? `<div class="vibe-table-wrap"><table class="vibe-table"><thead><tr><th>Module</th><th>Class</th><th>ID</th><th>Name</th><th>Lookup keys</th></tr></thead><tbody>${instanceRows}</tbody></table></div>`
+            : '<div class="vibe-slot-empty">No OOP instances registered.</div>'
+        }
+        <p class="muted">Classes: ${escapeHtml(classes.join(', ') || '—')}</p>
+      </div>
+      <div class="vibe-card">
+        <div class="vibe-toolbar">
+          <div>
+            <h3 style="margin:0">Dashboard manifest contributions</h3>
+            <p class="muted" style="margin:4px 0 0">Menus, screens and widgets from <code>*.module.json</code> manifests (plus auto links for Lua modules without manifests).</p>
+          </div>
+        </div>
+        ${
           modules.length
-            ? `<div class="vibe-table-wrap"><table class="vibe-table"><thead><tr><th>Module</th><th>Version</th><th>Description</th><th>Scripts</th><th>Menus</th><th>Screens</th><th>Widgets</th></tr></thead><tbody>${rows}</tbody></table></div>`
+            ? `<div class="vibe-table-wrap"><table class="vibe-table"><thead><tr><th>Module</th><th>Version</th><th>Description</th><th>Scripts</th><th>Menus</th><th>Screens</th><th>Widgets</th></tr></thead><tbody>${modules
+                .map((module) => `<tr><td><strong>${escapeHtml(module.module)}</strong></td><td>${escapeHtml(module.version || '—')}</td><td>${escapeHtml(module.description || '—')}</td><td>${(module.scripts || []).length}</td><td>${(module.menus || []).length}</td><td>${escapeHtml((module.screens || []).map((x) => x.id).join(', ') || '—')}</td><td>${escapeHtml((module.widgets || []).map((x) => x.id).join(', ') || '—')}</td></tr>`)
+                .join('')}</tbody></table></div>`
             : '<div class="vibe-slot-empty">No module manifests found in the modules directory.</div>'
         }
       </div>
@@ -235,10 +275,10 @@ async function renderModules(container, ctx) {
     `;
 
     const values = {
-      modules: modules.length,
+      lua_modules: loaded.length,
+      classes: classes.length,
+      instances: instances.length,
       screens: (snapshot.screens || []).length,
-      menus: (snapshot.menus || []).length,
-      widgets: (snapshot.widgets || []).length,
     };
     for (const [key, value] of Object.entries(values)) {
       const node = container.querySelector(`[data-stat="${key}"]`);
@@ -247,6 +287,7 @@ async function renderModules(container, ctx) {
 
     container.querySelector('[data-refresh-registry]').addEventListener('click', async () => {
       try {
+        await ctx.api.post('/api/dashboard/refresh', {});
         await ctx.app.loadRegistry();
         ctx.app.notify('Dashboard registry refreshed', 'success');
         await draw();
@@ -258,6 +299,7 @@ async function renderModules(container, ctx) {
     container.querySelector('[data-reload-modules]').addEventListener('click', async () => {
       try {
         await ctx.api.post('/api/extensions/reload', {});
+        await ctx.app.loadRegistry();
         ctx.app.notify('Lua modules reloaded', 'success');
         await draw();
       } catch (error) {
@@ -441,7 +483,7 @@ export function registerBuiltinScreens(registry) {
       permission: 'pages:read',
       order: 20,
       description: 'Content pages.',
-      endpoint: '/api/pages',
+      endpoint: '/api/v1/pages',
       searchKeys: ['title', 'slug', 'status'],
       columns: [
         { key: 'title', label: 'Title' },
@@ -467,23 +509,87 @@ export function registerBuiltinScreens(registry) {
         { key: 'created_at', label: 'Created', render: (row) => escapeHtml(formatDate(row.created_at)) },
       ],
     }),
-    createResourceScreen({
+    {
       id: 'media',
+      kind: 'builtin',
       title: 'Media',
       route: '/media',
       icon: '▣',
       permission: 'media:read',
       order: 30,
-      description: 'Media library.',
-      endpoint: '/api/media',
-      searchKeys: ['filename', 'original_name', 'mime_type'],
-      columns: [
-        { key: 'original_name', label: 'File', render: (row) => escapeHtml(row.original_name || row.filename || '—') },
-        { key: 'mime_type', label: 'Type' },
-        { key: 'size', label: 'Size', render: (row) => escapeHtml(formatBytes(row.size)) },
-        { key: 'created_at', label: 'Created', render: (row) => escapeHtml(formatDate(row.created_at)) },
-      ],
-    }),
+      description: 'Media library with upload.',
+      async render(container, ctx) {
+        container.innerHTML = `
+          <div class="vibe-card">
+            <div class="vibe-toolbar">
+              <input type="file" id="media-file" accept="image/*,video/*,application/pdf" />
+              <button class="vibe-btn vibe-btn-primary" id="media-upload">Upload</button>
+              <button class="vibe-btn" id="media-refresh">Refresh</button>
+            </div>
+            <div data-table><p class="muted">Loading...</p></div>
+          </div>
+        `;
+        const tableHost = container.querySelector('[data-table]');
+        const uploadBtn = container.querySelector('#media-upload');
+        const refreshBtn = container.querySelector('#media-refresh');
+        const fileInput = container.querySelector('#media-file');
+
+        const load = async () => {
+          tableHost.innerHTML = '<p class="muted">Loading...</p>';
+          try {
+            const data = await ctx.api.get('/api/v1/media');
+            const items = Array.isArray(data) ? data : [];
+            if (items.length === 0) {
+              tableHost.innerHTML = '<p class="muted">No media files yet.</p>';
+              return;
+            }
+            let html = '<div class="vibe-grid">';
+            items.forEach((m) => {
+              html += `<div class="vibe-card" style="text-align:center;">
+                <img src="${escapeHtml(m.url || '')}" alt="${escapeHtml(m.original_name || m.filename)}" style="max-width:100%;max-height:120px;border-radius:8px;margin-bottom:8px;" onerror="this.style.display='none'" />
+                <p class="muted" style="font-size:12px;">${escapeHtml(m.original_name || m.filename)}</p>
+                <p class="muted" style="font-size:11px;">${escapeHtml(m.mime_type)} · ${formatBytes(m.size)}</p>
+              </div>`;
+            });
+            html += '</div>';
+            tableHost.innerHTML = html;
+          } catch (error) {
+            tableHost.innerHTML = `<p class="vibe-error">${escapeHtml(error.message)}</p>`;
+          }
+        };
+
+        uploadBtn.addEventListener('click', async () => {
+          const file = fileInput.files[0];
+          if (!file) { alert('Select a file first'); return; }
+          uploadBtn.textContent = 'Uploading...';
+          uploadBtn.disabled = true;
+          const reader = new FileReader();
+          reader.onload = async () => {
+            try {
+              const base64 = reader.result.split(',')[1];
+              await ctx.api.post('/api/v1/media/upload', {
+                filename: file.name,
+                mime_type: file.type,
+                data: base64,
+              });
+              uploadBtn.textContent = 'Upload';
+              uploadBtn.disabled = false;
+              fileInput.value = '';
+              await load();
+            } catch (e) {
+              uploadBtn.textContent = 'Upload';
+              uploadBtn.disabled = false;
+              alert(e.message);
+            }
+          };
+          reader.readAsDataURL(file);
+        });
+
+        refreshBtn.addEventListener('click', load);
+        await load();
+        return () => {};
+      },
+    },
     {
       id: 'modules',
       kind: 'builtin',

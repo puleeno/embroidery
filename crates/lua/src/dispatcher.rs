@@ -61,6 +61,13 @@ enum DispatcherCommand {
         is_filter: bool,
         respond_to: oneshot::Sender<Result<JsonValue, AppError>>,
     },
+    ApplyFilter {
+        name: Arc<str>,
+        value: JsonValue,
+        ctx: JsonValue,
+        ids: Vec<Arc<str>>,
+        respond_to: oneshot::Sender<Result<JsonValue, AppError>>,
+    },
     Summary {
         respond_to: oneshot::Sender<JsonValue>,
     },
@@ -157,6 +164,10 @@ impl LuaDispatcher {
                             };
                             let _ = respond_to.send(result);
                         }
+                        DispatcherCommand::ApplyFilter { name, value, ctx, ids, respond_to } => {
+                            let result = runtime.run_lua_filter_group(&name, value, ctx, &ids);
+                            let _ = respond_to.send(result);
+                        }
                         DispatcherCommand::Summary { respond_to } => {
                             let oop = runtime.oop_summary().unwrap_or(serde_json::json!({}));
                             let summary = serde_json::json!({
@@ -240,6 +251,29 @@ impl LuaDispatcher {
                 name,
                 payload,
                 is_filter,
+                respond_to,
+            })
+            .await
+            .map_err(|_| AppError::internal("lua dispatcher channel closed"))?;
+        rx.await
+            .map_err(|_| AppError::internal("lua dispatcher response dropped"))?
+    }
+
+    /// Applies only the selected Lua filter ids for one hook point in plan order.
+    pub async fn apply_filter(
+        &self,
+        name: Arc<str>,
+        value: JsonValue,
+        ctx: JsonValue,
+        ids: Vec<Arc<str>>,
+    ) -> Result<JsonValue, AppError> {
+        let (respond_to, rx) = oneshot::channel();
+        self.tx
+            .send(DispatcherCommand::ApplyFilter {
+                name,
+                value,
+                ctx,
+                ids,
                 respond_to,
             })
             .await

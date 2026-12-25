@@ -159,7 +159,6 @@ async fn main() -> Result<(), AppError> {
     let hooks = Arc::new(HookRegistry::new());
     let filters = Arc::new(FilterRegistry::new());
     app.register((*hooks).clone());
-    app.register((*filters).clone());
 
     let extensions = Arc::new(ExtensionRegistry::new());
     app.register(extensions.clone());
@@ -180,7 +179,9 @@ async fn main() -> Result<(), AppError> {
 
     tracing::info!("Extension registry summary (pre-runtime async load may race): {:?}", extensions.summary());
 
-    let router = Router::new(app.clone(), db).with_lua_dispatcher(lua_dispatcher);
+    let router = Router::new(app.clone(), db)
+        .with_lua_dispatcher(lua_dispatcher)
+        .with_filters(filters.clone());
     router.run().await?;
 
     Ok(())

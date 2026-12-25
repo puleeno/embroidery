@@ -87,7 +87,13 @@ impl PasetoAuth {
             buf[..len].copy_from_slice(&bytes[..len]);
             SymmetricKey::<V4>::from(&buf).unwrap_or_else(|_| SymmetricKey::<V4>::generate().unwrap())
         } else {
-            SymmetricKey::<V4>::generate().expect("Failed to generate PASETO v4 key")
+            // Stable development signing key so restarts do not invalidate browser sessions.
+            // Set PASETO_KEY in production.
+            tracing::warn!("PASETO_KEY not set; using fixed development key");
+            SymmetricKey::<V4>::from(
+                b"embroidery-dev-paseto-key-32byte",
+            )
+            .expect("Failed to create development PASETO v4 key")
         };
         Self { key }
     }

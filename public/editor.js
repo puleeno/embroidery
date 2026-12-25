@@ -5,6 +5,7 @@
     config: null,
     pages: [],
     currentPage: null,
+    currentContextId: 'home',
     templates: [],
     revisions: [],
     schemes: null,
@@ -240,6 +241,30 @@
     toast.classList.remove('emb-hidden');
     clearTimeout(showToast._timer);
     showToast._timer = setTimeout(() => toast.classList.add('emb-hidden'), 2400);
+  }
+
+  function getRequestedContextId() {
+    const params = new URLSearchParams(window.location.search);
+    const fromQuery = (params.get('context') || '').trim();
+    if (fromQuery) return fromQuery;
+    const m = window.location.pathname.match(/^\/editor\/([A-Za-z0-9_-]+)$/);
+    if (m && m[1]) return m[1];
+    return null;
+  }
+
+  function setContextId(contextId) {
+    state.currentContextId = String(contextId || 'home');
+    const el = $('embroidery-panel-context-value');
+    if (el) {
+      el.textContent = state.currentContextId;
+      el.title = `storage/context/<theme>/${state.currentContextId}.json (override) | themes/<theme>/${state.currentContextId}.json (default)`;
+    }
+    document.body.dataset.editContext = state.currentContextId;
+    document.title = `Embroidery | Edit context: ${state.currentContextId}`;
+    // keep URL shareable
+    const url = new URL(window.location.href);
+    url.searchParams.set('context', state.currentContextId);
+    window.history.replaceState({}, '', url.pathname + '?' + url.searchParams.toString());
   }
 
   async function api(url, options = {}) {
@@ -1679,7 +1704,7 @@
   }
 
   function renderPagesPanel() {
-    setHeaderTitle('Pages');
+    setHeaderTitle('Pages / Contexts');
     const rows = state.pages.map(p => `
       <div class="emb-history-item ${p.id === state.currentPage?.id ? 'active' : ''}" data-open-page="${escapeHtml(p.id)}">
         <div>
@@ -1698,7 +1723,8 @@
         </div>
         <button type="button" id="btn-create-page" class="emb-btn-sm success"><i class="fa fa-plus"></i> Create Page</button>
       </div>
-      <div class="emb-menu-group-title">All Pages</div>
+      <div class="emb-menu-group-title">All Pages / Contexts</div>
+      <div style="padding:0 10px 8px;color:#6d7882;font-size:11px;">Đang sửa: <strong style="color:#1f2a33;">${escapeHtml(state.currentContextId || "home")}</strong></div>
       ${rows}
     `;
 
@@ -1706,14 +1732,15 @@
       const title = $('new-page-title').value.trim() || 'Untitled Page';
       const created = await api('/api/pages', { method: 'POST', body: JSON.stringify({ title }) });
       await loadPagesList();
-      await openPage(created.id);
-      showToast(`Created "${created.title}"`);
+      const id = created.slug || created.id || 'home';
+      await openContext(id);
+      showToast(`Created "${created.title || id}"`);
     });
 
     els.panelContent.querySelectorAll('[data-open-page]').forEach(row => {
       row.addEventListener('click', async (e) => {
         if (e.target.closest('[data-del-page]')) return;
-        await openPage(row.dataset.openPage);
+        await openContext(row.dataset.openPage);
       });
     });
 
@@ -1723,12 +1750,12 @@
         const id = btn.dataset.delPage;
         await api(`/api/pages/${encodeURIComponent(id)}`, { method: 'DELETE' });
         await loadPagesList();
-        if (state.currentPage?.id === id) {
-          await openPage('home');
+        if ((state.currentContextId || state.currentPage?.id) === id) {
+          await openContext('home');
         } else {
           renderPagesPanel();
         }
-        showToast('Page deleted');
+        showToast('Deleted');
       });
     });
   }
@@ -3504,19 +3531,42 @@
       if (customFonts.length) {
         state.currentPage.settings = { ...(state.currentPage.settings || {}), icon_fonts: customFonts };
       }
-      const updated = await api(`/api/pages/${encodeURIComponent(state.currentPage.id)}`, {
+
+      const contextId = state.currentContextId || state.currentPage.id || 'home';
+      const contextBody = {
+        id: contextId,
+        title: state.currentPage.title,
+        status: status || state.currentPage.status,
+        settings: state.currentPage.settings || {},
+        elements: state.currentPage.elements || [],
+        globalSchemes: state.schemes || {},
+        siteChrome: state.siteChrome || {}
+      };
+
+      // Save to the file-based context store (storage override; no DB).
+      const resp = await api(`/api/contexts/${encodeURIComponent(contextId)}`, {
         method: 'PUT',
-        body: JSON.stringify({
-          title: state.currentPage.title,
-          status: status || state.currentPage.status,
-          settings: state.currentPage.settings,
-          elements: state.currentPage.elements,
-          createRevision: true
-        })
+        body: JSON.stringify(contextBody)
       });
-      state.currentPage = updated;
-      await Promise.all([loadPagesList(), loadRevisions(updated.id)]);
-      showToast(status === 'draft' ? 'Draft saved' : 'Page published');
+      const saved = resp?.data || contextBody;
+      state.currentPage = { ...state.currentPage, ...saved, id: contextId };
+
+      // Best-effort: also persist to pages API for backward compatibility.
+      try {
+        await api(`/api/pages/${encodeURIComponent(state.currentPage.id)}`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            title: state.currentPage.title,
+            status: status || state.currentPage.status,
+            settings: state.currentPage.settings,
+            elements: state.currentPage.elements,
+            createRevision: true
+          })
+        });
+        await Promise.all([loadPagesList(), loadRevisions(state.currentPage.id)]);
+      } catch (_) { /* context is already saved */ }
+
+      showToast(status === 'draft' ? `Đã lưu nháp context "${contextId}"` : `Đã publish context "${contextId}"`);
     } catch (err) {
       showToast(`Save failed: ${err.message}`);
     } finally {
@@ -3541,7 +3591,11 @@
   }
 
   async function loadRevisions(pageId) {
-    state.revisions = await api(`/api/pages/${encodeURIComponent(pageId)}/revisions`);
+    try {
+      state.revisions = await api(`/api/pages/${encodeURIComponent(pageId)}/revisions`);
+    } catch (_) {
+      state.revisions = [];
+    }
   }
 
   async function openPage(pageId) {
@@ -3552,6 +3606,49 @@
     state.historyLog = [];
     state.panelMode = 'elements';
     await loadRevisions(pageId);
+    renderCanvas();
+    renderPanel();
+  }
+
+  async function openContext(contextId) {
+    const normalized = String(contextId || 'home').replace(/[^a-zA-Z0-9_-]/g, '').toLowerCase() || 'home';
+    let data = null;
+    try {
+      const resp = await api(`/api/contexts/${encodeURIComponent(normalized)}`);
+      data = resp?.data || resp;
+    } catch (e) {
+      // Fallback: read page JSON and treat as context.
+      try {
+        data = await api(`/api/pages/${encodeURIComponent(normalized)}`);
+      } catch (_) {
+        data = {
+          id: normalized,
+          title: normalized,
+          status: 'draft',
+          settings: { page_background: '#ffffff' },
+          elements: []
+        };
+      }
+    }
+
+    const page = data?.id ? data : { ...data, id: normalized };
+    page.id = normalized;
+    page.title = page.title || normalized;
+    page.status = page.status || 'draft';
+    page.settings = page.settings || { page_background: '#ffffff' };
+    page.elements = Array.isArray(page.elements) ? page.elements : [];
+
+    state.currentPage = page;
+    if (page.globalSchemes) state.schemes = page.globalSchemes;
+    if (page.siteChrome) state.siteChrome = page.siteChrome;
+
+    setContextId(normalized);
+    state.selected = null;
+    state.undoStack = [];
+    state.redoStack = [];
+    state.historyLog = [];
+    state.panelMode = 'elements';
+    await loadRevisions(normalized);
     renderCanvas();
     renderPanel();
   }
@@ -3695,7 +3792,8 @@
       header: JSON.parse(JSON.stringify(window.EmbroiderySiteChrome?.DEFAULT_HEADER || {})),
       footer: JSON.parse(JSON.stringify(window.EmbroiderySiteChrome?.DEFAULT_FOOTER || {}))
     };
-    await openPage('home');
+    const contextId = getRequestedContextId() || 'home';
+    await openContext(contextId);
   }
 
   // ---------- Icon Picker Control & Professional Modal ----------

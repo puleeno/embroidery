@@ -141,3 +141,34 @@ Bridge API (Command pattern, xử lý tại host):
 
 - Nhiều module cùng một màn hình: dùng `widgets` vào screen/region (`overview` có `main`/`side`) hoặc màn hình **Workspace** (`/dashboard/workspace?panels=screenA,screenB`).
 - API host: `GET /api/dashboard/registry`, `POST /api/dashboard/refresh`, `GET /api/dashboard/modules/{module}/asset/{file}` (chỉ phục vụ file script đã khai báo trong manifest).
+
+## Smart filters & lazy hooks
+
+Module có thể can thiệp vào `<head>`, body, footer scripts và response headers bằng `hooks.add_filter(name, handler, options)` (hoặc `self:add_filter(...)` trong class `Module`).
+
+| Hook point | Handler nhận | Trả về | Vị trí chèn |
+|---|---|---|---|
+| `document.head` | `(fragment, ctx)` | fragment HTML mới | trước `</head>` |
+| `document.body_start` | `(fragment, ctx)` | fragment HTML mới | sau thẻ mở `<body>` |
+| `document.body_end` | `(fragment, ctx)` | fragment HTML mới | trước `</body>` |
+| `document.footer_scripts` | `(fragment, ctx)` | fragment HTML mới | trước `</body>` (sau `document.body_end`) |
+| `response.headers` | `(headers, ctx)` | bảng headers mới | response HTTP (mọi route) |
+
+`options` có thể là số `priority` hoặc bảng `{ priority = number, when = {...} }`. Predicate `when` hỗ trợ `path`, `paths`, `path_prefix`, `path_prefixes`, `method`, `content_type`, `status`; filter chỉ chạy khi tất cả điều kiện khai báo đều khớp. Với `response.headers`, gán giá trị `nil` (JSON `null`) để xoá header.
+
+```lua
+hooks.add_filter("document.head", function(fragment, ctx)
+  return fragment .. '<meta name="robots" content="index">'
+end, { priority = 10, when = { path = "/", method = "GET" } })
+
+hooks.add_filter("document.footer_scripts", function(fragment, ctx)
+  return fragment .. '<script src="/assets/js/analytics.js" defer></script>'
+end, 20)
+
+hooks.add_filter("response.headers", function(headers, ctx)
+  headers["X-Frame-Options"] = "SAMEORIGIN"
+  return headers
+end, { when = { content_type = "text/html" } })
+```
+
+Hiệu năng: registry dùng lazy plan cache theo từng hook point. Nếu không module nào đăng ký một hook point, hook đó không được gọi, không serialize HTML/context và không gọi Lua runtime. Nếu tất cả filter của một point bị predicate loại, runtime bên ngoài cũng không được gọi. Khi reload module (`POST /api/extensions/reload`), các filter Lua cũ được xoá trước khi đăng ký lại.

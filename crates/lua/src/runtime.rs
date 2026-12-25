@@ -4,7 +4,7 @@ use embroidery_core::error::AppError;
 use embroidery_core::extensions::{
     ExtensionMeta, ExtensionRegistry, LuaProviderDef, ModuleDef, PostTypeDef,
 };
-use embroidery_core::hooks::{FilterRegistry, HookRegistry};
+use embroidery_core::hooks::{FilterRegistry, FilterWhen, HookRegistry};
 use mlua::{Function, Lua, LuaSerdeExt, Table, TableExt, Value};
 use serde_json::Value as JsonValue;
 use std::collections::BTreeMap;
@@ -71,14 +71,30 @@ impl LuaModuleRuntime {
         Ok(loaded)
     }
 
-    /// Reload all Lua modules from a directory (clears previous OOP instances first).
+    /// Reload all Lua modules from a directory (clears previous OOP instances and hooks first).
     pub fn reload_modules_from_dir(&self, dir: &PathBuf) -> Result<usize, AppError> {
         self.clear_all_module_instances()?;
+        self.reset_lua_callbacks()?;
         self.load_modules_from_dir(dir)
+    }
+
+    /// Clears Lua hook/filter tables and Rust-side external filter descriptors.
+    fn reset_lua_callbacks(&self) -> Result<(), AppError> {
+        let hooks_store = self.lua.create_table()?;
+        let filters_store = self.lua.create_table()?;
+        let globals = self.lua.globals();
+        globals.set("__embroidery_hooks", hooks_store)?;
+        globals.set("__embroidery_filters", filters_store)?;
+        self.filters.clear_external("lua");
+        Ok(())
     }
 
     /// Evaluate dynamic Lua script on the live runtime (hot scripting / OOP class registration).
     pub fn eval_code(&self, code: &str, name: &str) -> Result<JsonValue, AppError> {
+        let _ = self
+            .lua
+            .globals()
+            .set("__embroidery_active_module", name.to_string());
         let value: Value = self
             .lua
             .load(code)
@@ -90,6 +106,7 @@ impl LuaModuleRuntime {
         self.clear_module_instances(&module_name)?;
         let ctx = self.create_eval_context(&module_name)?;
         self.consume_oop_value(&value, Some(&module_name), Some(&ctx), 0)?;
+        let _ = self.lua.globals().set("__embroidery_active_module", Value::Nil);
         Ok(self.value_to_json(&value))
     }
 
@@ -101,20 +118,47 @@ impl LuaModuleRuntime {
             .call(())?;
         let instances: Table = self.lua.globals().get("__embroidery_instances")?;
         let mut items = Vec::new();
+        // Alias keys exist for provider dispatch; report one entry per distinct instance.
+        let mut seen: std::collections::HashSet<(String, String, String)> = std::collections::HashSet::new();
+        let mut aliases: std::collections::HashMap<(String, String, String), Vec<String>> = std::collections::HashMap::new();
         for pair in instances.clone().pairs::<String, Value>() {
             let (key, value) = pair?;
             if let Value::Table(t) = value {
                 let class_name: String = lua_class_name(&t).unwrap_or_else(|_| "Object".into());
-                items.push(serde_json::json!({
-                    "key": key,
-                    "class": class_name,
-                    "id": t.get::<_, Option<String>>("id")?,
-                    "name": t.get::<_, Option<String>>("name")?,
-                    "module_id": t.get::<_, Option<String>>("module_id")?,
-                }));
+                let id: Option<String> = t.get("id")?;
+                let module_id: Option<String> = t.get("module_id")?;
+                let dedup_key = (
+                    module_id.clone().unwrap_or_default(),
+                    class_name.clone(),
+                    id.clone().unwrap_or_default(),
+                );
+                aliases.entry(dedup_key.clone()).or_default().push(key.clone());
+                if seen.insert(dedup_key) {
+                    items.push(serde_json::json!({
+                        "key": key,
+                        "class": class_name,
+                        "id": id,
+                        "name": t.get::<_, Option<String>>("name")?,
+                        "module_id": module_id,
+                    }));
+                }
             }
         }
-        items.sort_by_key(|v| v["key"].as_str().unwrap_or("").to_string());
+        for item in &mut items {
+            let dedup_key = (
+                item["module_id"].as_str().unwrap_or("").to_string(),
+                item["class"].as_str().unwrap_or("").to_string(),
+                item["id"].as_str().unwrap_or("").to_string(),
+            );
+            if let Some(keys) = aliases.get(&dedup_key) {
+                item["aliases"] = serde_json::json!(keys.len());
+            }
+        }
+        items.sort_by_key(|v| (
+            v["module_id"].as_str().unwrap_or("").to_string(),
+            v["class"].as_str().unwrap_or("").to_string(),
+            v["id"].as_str().unwrap_or("").to_string(),
+        ));
         Ok(serde_json::json!({
             "classes": classes,
             "instances": items,
@@ -126,9 +170,61 @@ impl LuaModuleRuntime {
         self.run_lua_callback_table("__embroidery_hooks", name, payload)
     }
 
-    /// Run Lua filter handlers registered through `hooks.add_filter` / `Module:add_filter`.
+    /// Run every Lua filter registered for `name` (legacy payload-only entrypoint).
     pub fn run_lua_filter(&self, name: &str, payload: JsonValue) -> Result<JsonValue, AppError> {
-        self.run_lua_callback_table("__embroidery_filters", name, payload)
+        let store: Table = self.lua.globals().get("__embroidery_filters")?;
+        let Some(list) = self.value_as_table(store.get::<_, Value>(name)?) else {
+            return Ok(payload);
+        };
+        let mut ordered: Vec<(i32, Arc<str>)> = Vec::new();
+        for pair in list.pairs::<String, Value>() {
+            let (_key, value) = pair?;
+            if let Value::Table(entry) = value {
+                let id: String = entry.get("id")?;
+                let priority: i32 = entry.get("priority").unwrap_or(0);
+                ordered.push((priority, Arc::from(id)));
+            }
+        }
+        ordered.sort_by_key(|(priority, _)| *priority);
+        let ids: Vec<Arc<str>> = ordered.into_iter().map(|(_, id)| id).collect();
+        self.run_lua_filter_group(name, payload, serde_json::json!({}), &ids)
+    }
+
+    /// Run only the Lua filters selected by the Rust filter plan, in plan order.
+    pub fn run_lua_filter_group(
+        &self,
+        name: &str,
+        value: JsonValue,
+        ctx: JsonValue,
+        ids: &[Arc<str>],
+    ) -> Result<JsonValue, AppError> {
+        let store: Table = self.lua.globals().get("__embroidery_filters")?;
+        let list = self.value_as_table(store.get::<_, Value>(name)?);
+        let mut current = self.lua.to_value(&value)?;
+        let ctx_lua = self.lua.to_value(&ctx)?;
+        if let Some(list) = list {
+            for id in ids {
+                let entry = self.value_as_table(list.get::<_, Value>(id.as_ref())?);
+                let Some(entry) = entry else { continue };
+                let handler: Value = entry.get("handler")?;
+                if let Value::Function(handler) = handler {
+                    let next: Value = handler.call((current.clone(), ctx_lua.clone()))?;
+                    if !matches!(next, Value::Nil) {
+                        current = next;
+                    }
+                }
+            }
+        }
+        self.lua
+            .from_value(current)
+            .map_err(|e| AppError::Lua(format!("filter '{}': {}", name, e)))
+    }
+
+    fn value_as_table<'a>(&self, value: Value<'a>) -> Option<Table<'a>> {
+        match value {
+            Value::Table(t) => Some(t),
+            _ => None,
+        }
     }
 
     fn run_lua_callback_table(
@@ -154,6 +250,10 @@ impl LuaModuleRuntime {
 
     pub fn load_module(&self, module: &LuaModule) -> Result<(), AppError> {
         self.clear_module_instances(&module.manifest.name)?;
+        let _ = self
+            .lua
+            .globals()
+            .set("__embroidery_active_module", module.manifest.name.clone());
         let ctx = self.create_module_context(&module.manifest)?;
 
         // Prefer eval() so modules can `return M`; fallback to exec() for side-effect-only modules.
@@ -220,6 +320,7 @@ impl LuaModuleRuntime {
             settings: JsonValue::Null,
         });
 
+        let _ = self.lua.globals().set("__embroidery_active_module", Value::Nil);
         info!("Lua module loaded: {}", module.manifest.name);
         Ok(())
     }
@@ -701,13 +802,15 @@ impl LuaModuleRuntime {
     fn install_hooks_api(&self) -> Result<(), AppError> {
         let hooks_table = self.lua.create_table()?;
         let add_action = self.lua.create_function(
-            |lua, (name, handler, priority): (String, Value, Option<i32>)| -> Result<bool, mlua::Error> {
+            |lua, (name, handler, options): (String, Value, Option<Value>)| -> Result<bool, mlua::Error> {
+                let priority = parse_priority(lua, options)?;
                 register_lua_callback(lua, "__embroidery_hooks", &name, handler, priority)
             },
         )?;
+        let filters_registry = self.filters.clone();
         let add_filter = self.lua.create_function(
-            |lua, (name, handler, priority): (String, Value, Option<i32>)| -> Result<bool, mlua::Error> {
-                register_lua_callback(lua, "__embroidery_filters", &name, handler, priority)
+            move |lua, (name, handler, options): (String, Value, Option<Value>)| -> Result<bool, mlua::Error> {
+                register_lua_filter(lua, &filters_registry, &name, handler, options)
             },
         )?;
         hooks_table.set("add_action", add_action.clone())?;
@@ -721,7 +824,7 @@ impl LuaModuleRuntime {
         self.lua.globals().set("hooks", hooks_table)?;
 
         // Keep Rust hook registries available for introspection.
-        let _ = (&self.hooks, &self.filters);
+        let _ = &self.hooks;
         Ok(())
     }
 
@@ -954,7 +1057,7 @@ fn register_lua_callback(
     global: &str,
     name: &str,
     handler: Value,
-    priority: Option<i32>,
+    priority: i32,
 ) -> Result<bool, mlua::Error> {
     if matches!(handler, Value::Nil) {
         return Ok(false);
@@ -969,9 +1072,74 @@ fn register_lua_callback(
         }
     };
     let entry = lua.create_table()?;
-    entry.set("priority", priority.unwrap_or(0))?;
+    entry.set("priority", priority)?;
     entry.set("handler", handler)?;
     list.set(list.raw_len() + 1, entry)?;
+    Ok(true)
+}
+
+fn parse_priority(_lua: &Lua, options: Option<Value>) -> Result<i32, mlua::Error> {
+    match options {
+        None | Some(Value::Nil) => Ok(0),
+        Some(Value::Integer(value)) => Ok(value as i32),
+        Some(Value::Number(value)) => Ok(value as i32),
+        Some(Value::Table(table)) => Ok(table.get::<_, Option<i32>>("priority")?.unwrap_or(0)),
+        _ => Ok(0),
+    }
+}
+
+fn parse_filter_options(lua: &Lua, options: Option<Value>) -> Result<(i32, FilterWhen), mlua::Error> {
+    match options {
+        None | Some(Value::Nil) => Ok((0, FilterWhen::default())),
+        Some(Value::Integer(value)) => Ok((value as i32, FilterWhen::default())),
+        Some(Value::Number(value)) => Ok((value as i32, FilterWhen::default())),
+        Some(Value::Table(table)) => {
+            let priority = table.get::<_, Option<i32>>("priority")?.unwrap_or(0);
+            let when_value: Value = table.get("when")?;
+            let when = match when_value {
+                Value::Nil => lua
+                    .from_value::<FilterWhen>(Value::Table(table.clone()))
+                    .unwrap_or_default(),
+                other => lua.from_value::<FilterWhen>(other).unwrap_or_default(),
+            };
+            Ok((priority, when))
+        }
+        _ => Ok((0, FilterWhen::default())),
+    }
+}
+
+fn register_lua_filter(
+    lua: &Lua,
+    registry: &Arc<FilterRegistry>,
+    name: &str,
+    handler: Value,
+    options: Option<Value>,
+) -> Result<bool, mlua::Error> {
+    if matches!(handler, Value::Nil) {
+        return Ok(false);
+    }
+    let (priority, when) = parse_filter_options(lua, options)?;
+    let module: Option<String> = lua
+        .globals()
+        .get::<_, Option<String>>("__embroidery_active_module")
+        .unwrap_or(None);
+    let id = registry.register_external("lua", name, module.as_deref(), priority, when);
+
+    let store: Table = lua.globals().get("__embroidery_filters")?;
+    let list: Table = match store.get::<_, Value>(name)? {
+        Value::Table(t) => t,
+        _ => {
+            let t = lua.create_table()?;
+            store.set(name, t.clone())?;
+            t
+        }
+    };
+    let entry = lua.create_table()?;
+    entry.set("id", id.as_ref())?;
+    entry.set("priority", priority)?;
+    entry.set("module", module.unwrap_or_default())?;
+    entry.set("handler", handler)?;
+    list.set(id.as_ref(), entry)?;
     Ok(true)
 }
 

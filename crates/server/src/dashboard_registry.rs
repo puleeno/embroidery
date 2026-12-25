@@ -268,6 +268,23 @@ impl DashboardRegistry {
         let mut seen_screens = HashSet::new();
         let mut seen_widgets = HashSet::new();
 
+        // Every Lua module is visible in the dashboard Modules section, even when
+        // its manifest does not declare dedicated screens/widgets.
+        for module in modules.values_mut() {
+            if module.menus.is_empty() {
+                module.menus.push(MenuContribution {
+                    id: format!("modules.{}", module.module),
+                    title: module.name.clone(),
+                    icon: Some("◈".into()),
+                    route: "/modules".into(),
+                    permission: Some("dashboard:view".into()),
+                    section: Some("Modules".into()),
+                    order: 60,
+                    module: Some(module.module.clone()),
+                });
+            }
+        }
+
         for module in modules.values() {
             for menu in &module.menus {
                 if seen_menus.insert(menu.id.clone()) {

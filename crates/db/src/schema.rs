@@ -126,10 +126,10 @@ impl ColumnDef {
             ColumnType::MediumText => "TEXT".to_string(),
             ColumnType::TinyText => "TEXT".to_string(),
             ColumnType::Date => "DATE".to_string(),
-            ColumnType::DateTime => "DATETIME".to_string(),
-            ColumnType::Time => "TIME".to_string(),
-            ColumnType::Timestamp => "TIMESTAMP".to_string(),
-            ColumnType::Json => "JSON".to_string(),
+            ColumnType::DateTime => "TEXT".to_string(),
+            ColumnType::Time => "TEXT".to_string(),
+            ColumnType::Timestamp => "TEXT".to_string(),
+            ColumnType::Json => "TEXT".to_string(),
             ColumnType::Uuid => "TEXT".to_string(),
             ColumnType::Binary => "BLOB".to_string(),
             ColumnType::Blob => "BLOB".to_string(),
@@ -137,13 +137,12 @@ impl ColumnDef {
     }
 
     pub fn column_sql(&self) -> String {
+        // Keep definitions portable for SQLite/Postgres; dialect-specific
+        // auto-increment is not emitted (runtime uses TEXT ids/UUIDs).
         let mut sql = format!("{} {}", self.name, self.sql_type());
 
         if self.primary {
             sql.push_str(" PRIMARY KEY");
-        }
-        if self.auto_increment {
-            sql.push_str(" AUTOINCREMENT");
         }
         if !self.nullable {
             sql.push_str(" NOT NULL");
@@ -370,17 +369,17 @@ impl SchemaBuilder {
 
     pub async fn execute_create(
         &self,
-        pool: &sqlx::Pool<sqlx::Sqlite>,
+        db: &crate::connection::Database,
         builder: &TableBuilder,
     ) -> Result<(), AppError> {
         let sql = Self::create_table_sql(builder);
         debug!("Executing: {}", sql);
-        sqlx::query(&sql).execute(pool).await?;
+        db.query(&sql).execute(db).await?;
 
         for index in &builder.indexes {
             let idx_sql = Self::add_index_sql(&builder.name, index);
             debug!("Executing: {}", idx_sql);
-            sqlx::query(&idx_sql).execute(pool).await?;
+            db.query(&idx_sql).execute(db).await?;
         }
 
         Ok(())

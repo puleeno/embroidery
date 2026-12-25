@@ -7,6 +7,8 @@ function normalizeId(value) {
 
 function normalizeRoute(route) {
   let value = String(route || '').trim();
+  const queryIndex = value.indexOf('?');
+  if (queryIndex !== -1) value = value.slice(0, queryIndex);
   if (!value.startsWith('/')) value = '/' + value;
   value = value.replace(/\/+$/, '');
   return value || '/';
